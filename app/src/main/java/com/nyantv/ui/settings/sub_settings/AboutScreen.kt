@@ -2,12 +2,15 @@ package com.nyantv.ui.settings.sub_settings
 
 import android.content.Intent
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import com.nyantv.ui.utils.focusBorder
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.*
@@ -101,7 +104,14 @@ fun AboutScreen(navController: NavController) {
         }
 
         // ── Release ──────────────────────────────────────────────────────────────
-        AboutSection(title = "Release", subtitle = "Confirm your build and see what changed") {
+        AboutSection(title = "Release", subtitle = "Manage updates and see what changed") {
+            AboutTile(
+                icon = Icons.Filled.SystemUpdate,
+                title = "Updates",
+                subtitle = "Check for updates and manage automatic checks",
+                onClick = { navController.navigate("settings/updates") }
+            )
+            HorizontalDivider()
             AboutTile(
                 icon = Icons.Filled.History,
                 title = "Version history",
@@ -147,11 +157,11 @@ fun AboutScreen(navController: NavController) {
 
         // ── Development ────────────────────────────────────────────────────────
         AboutSection(title = "Development", subtitle = "Explore the project and contribute") {
-            AboutTile(icon = Icons.Filled.Code,        title = "GitHub",          subtitle = "View source code", onClick = { openUrl("https://github.com/NyanTV/NyanTV") })
+            AboutTile(icon = Icons.Filled.Code,        title = "GitHub",          subtitle = "View source code", onClick = { openUrl("https://github.com/Huythvu/NyanTV") })
             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.1f))
             AboutTile(icon = Icons.Filled.Coffee,      title = "Ko-fi",           subtitle = "Support the developer", onClick = { openUrl("https://ko-fi.com/hoemotion") })
             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.1f))
-            AboutTile(icon = Icons.Filled.BugReport,   title = "Features/Issues", subtitle = "Report bugs or suggest features", onClick = { openUrl("https://github.com/NyanTV/NyanTV/issues") })
+            AboutTile(icon = Icons.Filled.BugReport,   title = "Features/Issues", subtitle = "Report bugs or suggest features", onClick = { openUrl("https://github.com/Huythvu/NyanTV/issues") })
         }
     }
 }
@@ -188,6 +198,8 @@ private fun AboutTile(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .focusBorder(MaterialTheme.shapes.medium)
+            .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment     = Alignment.CenterVertically
@@ -197,8 +209,6 @@ private fun AboutTile(
             Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
             subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)) }
         }
-        IconButton(onClick = onClick) {
-            Icon(Icons.AutoMirrored.Filled.OpenInNew, null, tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f), modifier = Modifier.size(18.dp))
-        }
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.primary)
     }
 }

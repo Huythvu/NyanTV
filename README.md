@@ -9,6 +9,10 @@
 
 One APK supports both 32-bit and 64-bit ARM Android TV devices.
 
+**Updating from 2.0.0?** Install 2.1.0 or later over your existing app once. From then on, open **Settings → About → Updates** to check for a new stable release. Home checks once a day by default. You can turn off automatic checks at any time.
+
+Select **Download update** and keep browsing. Return to Updates and choose **Install update** when ready. Android may ask you to allow installs from NyanTV. Confirm the system prompt and reopen NyanTV after installation.
+
 - Browse Home, Search and Library with the TV remote. Resume an episode from Continue watching.
 - Pair AniList and MyAnimeList from your phone. Choose the watched threshold and whether to sync both accounts in Tracking settings.
 - Choose a playback server or let the player try another available server if a stream fails.

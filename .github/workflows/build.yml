@@ -86,11 +86,11 @@ jobs:
             --verify-tag --title "NyanTV $GITHUB_REF_NAME" --generate-notes --notes-file - <<'NOTES'
           ## Highlights
 
-          The redesigned TV interface includes phone pairing for AniList and MyAnimeList, independent episode progress updates, and playback server fallback. Simkl support has been removed.
+          Check for stable releases under Settings > About > Updates. Get optional daily notices on Home, download while browsing and confirm installation with your remote. NyanTV verifies each download and its signing certificate.
 
           ## Installation
 
           Download `NyanTV.apk` for both 32-bit and 64-bit ARM Android TV devices. Android automatically selects the right libraries.
 
-          Version 2.0.0 introduces a new signing key. If Android rejects an update from a differently signed build, sync your watch lists and save local settings before uninstalling. Uninstalling clears local app data.
+          Coming from 2.0.0? Install this APK over your existing app once. For future releases, use Settings > About > Updates. Android may ask you to allow installations from NyanTV.
           NOTES

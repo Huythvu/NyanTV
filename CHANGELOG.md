@@ -1,3 +1,10 @@
+## NyanTV 2.1.0
+
+- Check GitHub for stable releases in Settings > About > Updates.
+- Get an optional daily notice on Home. No prompts during playback.
+- Download in the background, cancel if needed and install with the TV remote.
+- Verify the file, app identity, version and signing certificate before installation.
+
 ## NyanTV 2.0.0
 
 - Browse the redesigned Home and Library with your TV remote.

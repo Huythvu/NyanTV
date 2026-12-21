@@ -16,6 +16,17 @@ data class ChangelogEntry(
 
 val CHANGELOG: List<ChangelogEntry> = listOf(
     ChangelogEntry(
+        version = "2.1.0",
+        code = 7,
+        date = "2026-12-21",
+        changes = listOf(
+            "Check for stable releases under Settings > About > Updates.",
+            "Get an optional daily update notice on Home without interrupting an episode.",
+            "Download while browsing, then confirm installation with your remote.",
+            "NyanTV verifies the download and signing certificate before installation.",
+        ),
+    ),
+    ChangelogEntry(
         version = "2.0.0",
         code = 6,
         date = "2026-12-21",

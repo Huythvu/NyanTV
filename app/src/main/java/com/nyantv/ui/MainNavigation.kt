@@ -122,6 +122,7 @@ fun MainNavigation(
     }
 
     val playerVm: PlayerViewModel = viewModel()
+    val updates: com.nyantv.update.UpdateViewModel = viewModel()
 
     val showCardStatus   by vm.showCardStatus.collectAsStateWithLifecycle()
     val cardStatusStates by vm.cardStatusStates.collectAsStateWithLifecycle()
@@ -197,6 +198,7 @@ fun MainNavigation(
                 composable("settings/accounts")     { AccountsScreen(vm, navController) }
                 composable("settings/theme")        { ThemeScreen(vm, navController) }
                 composable("settings/logs")         { LogsScreen(navController) }
+                composable("settings/updates") { com.nyantv.update.UpdatesScreen(navController, updates) }
                 composable("settings/about")        { AboutScreen(navController) }
                 composable("settings/changelog")    { com.nyantv.ui.settings.sub_settings.ChangelogScreen(navController) }
                 composable("settings/experimental") { ExperimentalScreen(navController, onOpenPlayer = { showPlayer = true }) }
@@ -262,6 +264,9 @@ fun MainNavigation(
         }
 
         // ── PlayerScreen Overlay ───────────────────────────────────────────
+        if (currentRoute == "home" && !detailOpen && !showPlayer) {
+            com.nyantv.update.HomeUpdateNotice(updates, Modifier.align(Alignment.TopEnd))
+        }
         if (showPlayer) {
             PlayerScreen(
                 vm     = playerVm,
