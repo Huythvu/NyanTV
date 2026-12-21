@@ -84,22 +84,18 @@ fun DetailScreen(
     val serviceName  = serviceType.name.lowercase().replaceFirstChar { it.uppercase() }
     var bannerUrl by remember { mutableStateOf<String?>(null) }
 
-    val serviceKey = when (serviceType) {
-        ServiceType.ANILIST, ServiceType.MAL -> "anilist_mal"
-        ServiceType.SIMKL                    -> "simkl"
-    }
+    val serviceKey = "anilist_mal"
 
     val malId = when (serviceType) {
         ServiceType.MAL     -> id
         ServiceType.ANILIST -> media?.idMal
-        ServiceType.SIMKL   -> null
     }
 
     // Source+entry to open directly, if this detail was reached from a specific extension filter.
     val preferredSource = remember(id) { vm.consumeSourceHint(id) }
 
     val playerVm: PlayerTabViewModel = viewModel(
-        key     = "player_tab_$id",
+        key     = "player_tab_${serviceType}_$id",
         factory = PlayerTabViewModel.Factory(
             app             = context.applicationContext as android.app.Application,
             mediaId         = id,
@@ -151,9 +147,6 @@ fun DetailScreen(
         playerVm.setSearchTitles(listOf(m.title) + m.romajiTitle.orEmpty() + m.altTitles)
         playerVm.setMediaImages(m.cover, m.poster)
         m.idMal?.let { playerVm.updateMalId(it) }
-        if (serviceType == ServiceType.SIMKL) {
-            m.imdbId?.let { playerVm.setImdbId(it) }
-        }
         bannerUrl = vm.resolveAnilistBanner(m)
     }
 
@@ -181,7 +174,6 @@ fun DetailScreen(
     val primary         = MaterialTheme.colorScheme.primary
     val backIndication  = remember(primary) { FocusIndication(primary, cornerRadiusDp = 8.dp) }
     val backInteraction = remember { MutableInteractionSource() }
-    var lastDpadEvent by remember { mutableLongStateOf(0L) }
 
     Box(
         modifier = modifier
@@ -192,12 +184,6 @@ fun DetailScreen(
             .onKeyEvent { keyEvent ->
                 if (keyEvent.key == Key.Back && keyEvent.type == KeyEventType.KeyUp && !showEdit) {
                     onBack(); return@onKeyEvent true
-                }
-                if (keyEvent.type == KeyEventType.KeyDown &&
-                    (keyEvent.key == Key.DirectionUp || keyEvent.key == Key.DirectionDown)) {
-                    val now = System.currentTimeMillis()
-                    if (now - lastDpadEvent < 175L) return@onKeyEvent true
-                    lastDpadEvent = now
                 }
                 false
             }
@@ -215,13 +201,20 @@ fun DetailScreen(
             ) {
                 // ── Banner ────────────────────────────────────────────────────
                 item {
-                    Box(modifier = Modifier.fillMaxWidth().height(200.dp)) {
+                    Box(modifier = Modifier.fillMaxWidth().height(164.dp)) {
                         AsyncImage(
                             model              = bannerUrl ?: m.cover ?: m.poster,
                             contentDescription = null,
                             contentScale       = ContentScale.Crop,
                             modifier           = Modifier.fillMaxSize(),
                         )
+                        Box(Modifier.matchParentSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(
+                            0f to androidx.compose.ui.graphics.Color.Transparent,
+                            1f to MaterialTheme.colorScheme.background
+                        )))
+                        Text(m.title, Modifier.align(Alignment.BottomStart).padding(horizontal = 24.dp, vertical = 14.dp),
+                            style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold,
+                            maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                         Box(
                             modifier = Modifier
                                 .padding(12.dp)
@@ -262,21 +255,19 @@ fun DetailScreen(
                                     true
                                 } else false
                             },
-                        containerColor = MaterialTheme.colorScheme.surface,
+                        containerColor = MaterialTheme.colorScheme.background,
                         contentColor   = MaterialTheme.colorScheme.primary,
                     ) {
                         Tab(
                             selected = activeTab == DetailTab.PLAYER,
                             onClick  = { activeTab = DetailTab.PLAYER },
                             modifier = Modifier.focusRequester(playerTabFocusReq),
-                            icon     = { Icon(Icons.Default.PlayArrow, null, modifier = Modifier.size(18.dp)) },
-                            text     = { Text("Player") },
+                            text     = { Text("Episodes") },
                         )
                         Tab(
                             selected = activeTab == DetailTab.INFO,
                             onClick  = { activeTab = DetailTab.INFO },
-                            icon     = { Icon(Icons.Default.Info, null, modifier = Modifier.size(18.dp)) },
-                            text     = { Text("Info") },
+                            text     = { Text("Details & list") },
                         )
                     }
                 }

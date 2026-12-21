@@ -13,7 +13,7 @@ import kotlinx.serialization.json.Json
  */
 @Serializable
 data class WatchedEntry(
-    val id:         String,            // media id: AniList/MAL/Simkl id, or "ext:<source>:<url>"
+    val id:         String,            // media id: AniList/MAL id, or "ext:<source>:<url>"
     val title:      String,
     val poster:     String?  = null,
     val episode:    Float    = 0f,
@@ -23,7 +23,6 @@ data class WatchedEntry(
     val serviceKey: String   = "anilist_mal",
     val anilistId:  String?  = null,
     val malId:      String?  = null,
-    val simklId:    String?  = null,
 )
 
 class WatchHistoryIndexStore(private val context: Context) {
@@ -37,6 +36,7 @@ class WatchHistoryIndexStore(private val context: Context) {
         if (raw.isBlank()) return emptyList()
         return runCatching { json.decodeFromString<List<WatchedEntry>>(raw) }
             .getOrDefault(emptyList())
+            .filter { it.serviceKey == "anilist_mal" }
             .sortedByDescending { it.updatedAt }
     }
 

@@ -41,7 +41,7 @@ class WatchHistoryStore(context: Context) {
     fun loadResume(key: String): EpisodeProgress?    = loadByKey("resume_$key")
     fun clearResume(key: String)                     = clearByKey("resume_$key")
 
-    /** All saved resume entries as (baseKey, progress), e.g. baseKey "al_123" / "mal_5" / "simkl_9". */
+    /** All saved resume entries as (baseKey, progress), e.g. baseKey "al_123" / "mal_5". */
     fun allResumeProgress(): List<Pair<String, EpisodeProgress>> =
         prefs.all.keys
             .filter { it.startsWith("resume_") && it.endsWith("_ep") }
@@ -119,7 +119,6 @@ class WatchHistoryStore(context: Context) {
         clearAllForKey(resumeKey(anilistId, malId) ?: return)
     }
 
-    fun clearAllForSimkl(simklId: String) = clearAllForKey("simkl_$simklId")
 
     private fun clearAllForKey(key: String) {
         // Saved keys are "resume_<key>_<suffix>", "ep_<key>_<n>_<suffix>", "watched_<key>";
@@ -130,23 +129,4 @@ class WatchHistoryStore(context: Context) {
         prefs.edit { doomed.forEach { remove(it) } }
     }
 
-    // ── Simkl ─────────────────────────────────────────────────────────────────
-
-    fun saveSimkl(simklId: String, progress: EpisodeProgress) {
-        saveResume("simkl_$simklId", progress)
-        saveEpisodeProgress("simkl_$simklId", progress)
-    }
-
-    fun loadSimkl(simklId: String): EpisodeProgress? = loadResume("simkl_$simklId")
-    fun clearSimkl(simklId: String)                  = clearResume("simkl_$simklId")
-
-    fun markWatchedSimkl(simklId: String, episodeNumber: Int) {
-        markWatched("simkl_$simklId", episodeNumber)
-        clearEpisodeProgress("simkl_$simklId", episodeNumber.toFloat())
-    }
-
-    fun getWatchedSimkl(simklId: String): Set<Int> = getWatchedEpisodes("simkl_$simklId")
-
-    fun loadEpisodeProgressSimkl(simklId: String, episodeNumber: Float): EpisodeProgress? =
-        loadEpisodeProgress("simkl_$simklId", episodeNumber)
 }

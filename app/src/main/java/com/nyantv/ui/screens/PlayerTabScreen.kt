@@ -43,7 +43,7 @@ import coil.compose.AsyncImage
 import com.nyantv.AniZipEpisodeMeta
 import com.nyantv.player.*
 import com.nyantv.ui.player.PlayerArgs
-import com.nyantv.ui.player.StreamTrack
+import com.nyantv.ui.player.toStreamTrack
 import com.nyantv.ui.player.SubtitleTrack
 import com.nyantv.ui.player.extractDomain
 import com.nyantv.ui.player.extractUrlPath
@@ -66,7 +66,7 @@ fun PlayerTabScreen(
     val context = LocalContext.current
     val autoSelectServer = remember {
         context.getSharedPreferences("nyantv_player_prefs", Context.MODE_PRIVATE)
-            .getBoolean("auto_select_server", false)
+            .getBoolean("auto_select_server", true)
     }
     val state            by vm.state.collectAsStateWithLifecycle()
     val fillerEpisodes   by vm.fillerEpisodes.collectAsStateWithLifecycle()
@@ -80,7 +80,7 @@ fun PlayerTabScreen(
     val resumeCardFocusReq = remember { FocusRequester() }
     val listState      = rememberLazyListState()
     val episodeSuccess = state.episodeState as? EpisodeState.Success
-    val pageSize       = 12
+    val pageSize       = 24
 
     val initialPage = remember(episodeSuccess?.episodes?.size, state.selectedEpisode) {
         val eps = episodeSuccess?.episodes ?: return@remember 0
@@ -141,8 +141,8 @@ fun PlayerTabScreen(
         ) {
             // ── Source Dropdown ──────────────────────────────────────────
             item {
-                // Only show sources confirmed to have this anime (plus whatever is selected).
-                val visibleSources = state.sources.filter {
+                // A failed probe can be temporary. Keep every extension reachable manually.
+                val visibleSources = state.sources.sortedByDescending {
                     it.id in state.matchedSources || it.id == state.selectedSource?.id
                 }
                 SourceDropdown(
@@ -158,20 +158,18 @@ fun PlayerTabScreen(
             item {
                 when {
                     state.selectedAnime != null -> {
-                        Column {
-                            Text(
-                                "Found result",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                            )
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 state.selectedAnime!!.title,
-                                style      = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines   = 1,
-                                overflow   = TextOverflow.Ellipsis,
-                                color      = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f),
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
+                            TextButton(
+                                onClick = { showResultPicker = true },
+                                modifier = Modifier.focusRequester(changeFocusReq),
+                            ) { Text("Change match") }
                         }
                     }
                     state.searchState is SearchState.Loading -> {
@@ -227,6 +225,9 @@ fun PlayerTabScreen(
                         color = MaterialTheme.colorScheme.error,
                         style = MaterialTheme.typography.bodySmall,
                     )
+                    state.selectedEpisode?.let { episode ->
+                        TextButton(onClick = { vm.selectEpisode(episode) }) { Text("Retry servers") }
+                    }
                 }
             }
 
@@ -244,16 +245,6 @@ fun PlayerTabScreen(
                 is EpisodeState.Success -> {
                     val totalPages = (es.episodes.size + pageSize - 1) / pageSize
                     val slice      = es.episodes.drop(page * pageSize).take(pageSize)
-
-                    // ── Change button ────────────────────────────────────
-                    item {
-                        OutlinedButton(
-                            onClick  = { showResultPicker = true },
-                            modifier = Modifier
-                                .focusRequester(changeFocusReq)
-                                .focusBorder(CircleShape),
-                        ) { Text("Change") }
-                    }
 
                     resumeProgress?.let { resume ->
                         val resumeEp = es.episodes.firstOrNull {
@@ -304,7 +295,7 @@ fun PlayerTabScreen(
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         Text(
-                                            "$from–$to",
+                                            if (from == to) "$from" else "$from–$to",
                                             style = MaterialTheme.typography.labelMedium,
                                             color = if (isSelected)
                                                 MaterialTheme.colorScheme.onSecondaryContainer
@@ -360,15 +351,7 @@ fun PlayerTabScreen(
             // Shared by the manual picker dialog and the auto-select-server path.
             fun launchStream(index: Int) {
                 val allEpisodes = (state.episodeState as? EpisodeState.Success)?.episodes ?: emptyList()
-                PlayerArgs.streams = videos.map { v ->
-                    StreamTrack(
-                        name    = v.quality.ifBlank { "Stream" },
-                        url     = v.videoUrl.takeIf { it.isNotBlank() && it != "null" } ?: v.videoPageUrl,
-                        headers = v.headers?.toMultimap()
-                            ?.mapValues { it.value.firstOrNull() ?: "" }
-                            ?: emptyMap(),
-                    )
-                }
+                PlayerArgs.streams = videos.mapIndexed { i, video -> video.toStreamTrack(i) }
                 PlayerArgs.skipTimes          = state.skipTimes
                 val prefs = context.getSharedPreferences("nyantv_player_prefs", Context.MODE_PRIVATE)
                 val useAdvanced = prefs.getBoolean("subtitle_advanced_grouping", false)
@@ -449,23 +432,27 @@ fun PlayerTabScreen(
             }
 
             if (autoSelectServer) {
-                // Skip the picker: prefer the first 1080p stream, else the first stream.
-                LaunchedEffect(videos) {
-                    val idx = videos.indexOfFirst { it.quality.contains("1080", ignoreCase = true) }
-                        .takeIf { it >= 0 } ?: 0
-                    launchStream(idx)
-                }
+                // Let the player apply the saved quality only for automatic selection.
+                LaunchedEffect(videos) { launchStream(-1) }
             } else {
                 AlertDialog(
                     onDismissRequest = { vm.clearStreams() },
                     title = { Text(state.selectedEpisode?.name ?: "Choose stream") },
                     text = {
-                        Column {
-                            videos.forEachIndexed { index, video ->
+                        LazyColumn(Modifier.heightIn(max = 320.dp)) {
+                            items(videos.size) { index ->
+                                val video = videos[index]
                                 TextButton(
                                     onClick  = { launchStream(index) },
                                     modifier = Modifier.fillMaxWidth(),
-                                ) { Text(video.quality.ifBlank { "Stream ${index + 1}" }) }
+                                ) {
+                                    Column(Modifier.fillMaxWidth()) {
+                                        Text(video.videoTitle.ifBlank { "Server ${index + 1}" })
+                                        android.net.Uri.parse(video.videoUrl).host?.let { host ->
+                                            Text(host, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                    }
+                                }
                             }
                         }
                     },

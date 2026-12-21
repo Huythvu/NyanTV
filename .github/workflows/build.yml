@@ -62,13 +62,8 @@ jobs:
             -PKEYSTORE_PATH="nyantv.jks" \
             -PKEYSTORE_PASSWORD="${{ secrets.KEYSTORE_PASSWORD }}" \
             -PKEY_ALIAS="${{ secrets.KEY_ALIAS }}" \
-            -PANILIST_CLIENT_ID="${{ secrets.AL_CLIENT_ID }}" \
-            -PANILIST_CLIENT_SECRET="${{ secrets.AL_CLIENT_SECRET }}" \
-            -PMAL_CLIENT_ID="${{ secrets.MAL_CLIENT_ID }}" \
-            -PMAL_CLIENT_SECRET="${{ secrets.MAL_CLIENT_SECRET }}" \
-            -PSIMKL_CLIENT_ID="${{ secrets.SIMKL_CLIENT_ID }}" \
-            -PSIMKL_CLIENT_SECRET="${{ secrets.SIMKL_CLIENT_SECRET }}" \
-            -PTMDB_API_KEY="${{ secrets.TMDB_API_KEY }}"
+            -PPAIR_BASE_URL="${{ vars.PAIR_BASE_URL }}" \
+            -PMAL_CLIENT_ID="${{ secrets.MAL_CLIENT_ID }}"
 
       - name: Rename APK
         run: |

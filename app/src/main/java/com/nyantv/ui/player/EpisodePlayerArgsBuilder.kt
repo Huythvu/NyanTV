@@ -5,7 +5,7 @@ import com.nyantv.ui.player.SubtitleTrack
 import com.nyantv.ui.player.extractDomain
 import eu.kanade.tachiyomi.animesource.model.SEpisode
 import eu.kanade.tachiyomi.animesource.model.Video
-import eu.kanade.tachiyomi.animesource.online.AnimeHttpSource
+import com.nyantv.ui.player.toStreamTrack
 
 /**
  * Builds PlayerArgs from a selected SEpisode.
@@ -48,15 +48,8 @@ object EpisodePlayerArgsBuilder {
         episode: SEpisode,
         animeTitle: String,
     ): Result {
-        val raw: AnimeHttpSource = source.rawSource()
-        val videos: List<Video> = raw.getVideoList(episode)
-
-        val streams = videos.mapIndexed { i, v ->
-            StreamTrack(
-                name = v.videoTitle.ifBlank { "Stream ${i + 1}" },
-                url  = v.videoUrl,
-            )
-        }
+        val videos = source.getVideoList(episode)
+        val streams = videos.mapIndexed { i, video -> video.toStreamTrack(i) }
 
         val subtitles = videos.flatMap { v ->
             val streamDomain = extractDomain(v.videoUrl.takeIf { it.isNotBlank() && it != "null" } ?: v.videoPageUrl)

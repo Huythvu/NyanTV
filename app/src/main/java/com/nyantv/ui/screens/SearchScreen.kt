@@ -28,16 +28,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.nyantv.data.EXTERNAL_MEDIA_PREFIX
 import com.nyantv.data.Media
-import com.nyantv.data.ServiceType
 import com.nyantv.ui.MediaCard
 import com.nyantv.viewmodel.AppViewModel
 
 // ─── History helpers ───────────────────────────────────────────────────────────
-
-private fun ServiceType.historyKey() = when (this) {
-    ServiceType.ANILIST, ServiceType.MAL -> "search_history_anilist_mal"
-    ServiceType.SIMKL                    -> "search_history_simkl"
-}
 
 private fun SharedPreferences.loadHistory(key: String): List<String> {
     val raw = getString(key, "") ?: ""
@@ -80,7 +74,6 @@ fun SearchScreen(
 ) {
     val context     = LocalContext.current
     val prefs       = remember { context.getSharedPreferences("nyantv_prefs", Context.MODE_PRIVATE) }
-    val serviceType by vm.serviceType.collectAsStateWithLifecycle()
     val apiResults  by vm.searchResults.collectAsStateWithLifecycle()
     val incognito   by vm.incognito.collectAsStateWithLifecycle()
     val extResults  by vm.extSearchResults.collectAsStateWithLifecycle()
@@ -90,7 +83,7 @@ fun SearchScreen(
         apiResults + extResults.filter { e -> apiResults.none { it.title.equals(e.title, ignoreCase = true) } }
     }
 
-    val historyKey = remember(serviceType) { serviceType.historyKey() }
+    val historyKey = "search_history_anilist_mal"
 
     var query   by remember { mutableStateOf("") }
     var history by remember(historyKey) { mutableStateOf(prefs.loadHistory(historyKey)) }

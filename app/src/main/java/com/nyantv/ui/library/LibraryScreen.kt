@@ -2,8 +2,9 @@ package com.nyantv.ui.library
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Sort
@@ -108,6 +109,7 @@ fun LibraryScreen(vm: AppViewModel, navController: NavController, onDetailClick:
 
         Column(modifier = Modifier.fillMaxSize()) {
 
+            Text("Library", Modifier.padding(start = 24.dp, top = 18.dp, bottom = 10.dp), style = MaterialTheme.typography.headlineMedium)
             // ── Tab row + sort button ───────────────────────────────────────
             Row(
                 modifier          = Modifier
@@ -121,13 +123,12 @@ fun LibraryScreen(vm: AppViewModel, navController: NavController, onDetailClick:
                     modifier         = Modifier.weight(1f)
                 ) {
                     tabs.forEachIndexed { index, status ->
-                        val count = grouped[status]?.size ?: 0
                         Tab(
                             selected = selectedTab == index,
                             onClick  = { selectedTab = index },
                             text     = {
                                 Text(
-                                    "${STATUS_LABELS[status] ?: status} ($count)",
+                                    "${STATUS_LABELS[status] ?: status}",
                                     style      = MaterialTheme.typography.labelMedium,
                                     fontWeight = if (selectedTab == index) FontWeight.Bold else FontWeight.Normal
                                 )
@@ -202,19 +203,15 @@ fun LibraryScreen(vm: AppViewModel, navController: NavController, onDetailClick:
                 rawItems.applySortOrder(sortOrder, sortAsc)
             }
 
-            LazyColumn(
-                modifier       = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(vertical = 8.dp)
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(310.dp),
+                modifier = Modifier.fillMaxSize(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                contentPadding = PaddingValues(20.dp),
             ) {
                 items(items, key = TrackedMedia::id) { tracked ->
-                    TrackedCard(
-                        item    = tracked,
-                        onClick = { onDetailClick(tracked.id) }
-                    )
-                    HorizontalDivider(
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                        color    = MaterialTheme.colorScheme.outline.copy(alpha = 0.15f)
-                    )
+                    TrackedCard(item = tracked, onClick = { onDetailClick(tracked.id) })
                 }
             }
         }

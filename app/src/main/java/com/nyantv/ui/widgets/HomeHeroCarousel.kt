@@ -47,7 +47,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
-import com.nyantv.BuildConfig
 import com.nyantv.data.Media
 import com.nyantv.data.ServiceType
 import com.nyantv.ui.utils.focusBorder
@@ -76,7 +75,6 @@ fun HomeHeroCarousel(
 
     val pagerState = rememberPagerState(pageCount = { items.size })
     val logos     by vm.carouselLogos.collectAsStateWithLifecycle()
-    val backdrops by vm.carouselBackdrops.collectAsStateWithLifecycle()
     var isFocused by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
@@ -116,7 +114,7 @@ fun HomeHeroCarousel(
                     )
             ) {
                 AsyncImage(
-                    model = backdrops[media.id] ?: coverUrl,
+                    model = coverUrl,
                     contentDescription = media.title,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
@@ -282,10 +280,9 @@ internal object CarouselLogoResolver {
     private val http = OkHttpClient()
     private val json = Json { ignoreUnknownKeys = true; coerceInputValues = true }
     private val cache = mutableMapOf<String, String?>()
-    private val tmdbRegex = Regex("https://image\\.tmdb\\.org/t/p/original[^\"'\\\\ ]+")
 
     suspend fun resolve(media: Media): String? = withContext(Dispatchers.IO) {
-        val cacheKey = "${media.serviceType}:${media.id}:${media.idMal}:${media.tmdbId}"
+        val cacheKey = "${media.serviceType}:${media.id}:${media.idMal}"
         if (cache.containsKey(cacheKey)) return@withContext cache[cacheKey]
 
         val logo = when (media.serviceType) {
@@ -299,7 +296,6 @@ internal object CarouselLogoResolver {
                     a.await() ?: b.await()
                 }
             }
-            ServiceType.SIMKL -> fromTmdb(media.tmdbId, media.format == "MOVIE")
         }
 
         cache[cacheKey] = logo
@@ -319,43 +315,6 @@ internal object CarouselLogoResolver {
         }
         return null
     }
-
-    private fun fromTmdb(tmdbId: String?, isMovie: Boolean): String? {
-        if (tmdbId.isNullOrBlank()) {
-            android.util.Log.w("CarouselLogo", "fromTmdb: tmdbId is null/blank")
-            return null
-        }
-        val apiKey = BuildConfig.TMDB_API_KEY.takeIf { it.isNotBlank() } ?: run {
-            android.util.Log.e("CarouselLogo", "fromTmdb: TMDB_API_KEY is missing")
-            return null
-        }
-        val type = if (isMovie) "movie" else "tv"
-        val url = "https://api.themoviedb.org/3/$type/$tmdbId/images?api_key=$apiKey&include_image_language=en,null"
-
-        val result = getJson(url)?.let { extractTmdbLogoPath(it) }
-            ?.let { "https://wsrv.nl/?url=https://image.tmdb.org/t/p/original$it" }
-
-        android.util.Log.d("CarouselLogo", "fromTmdb: tmdbId=$tmdbId type=$type → $result")
-        return result
-    }
-
-    private fun extractTmdbLogoPath(element: JsonElement): String? {
-        val logos = (element as? JsonObject)?.get("logos") as? JsonArray ?: return null
-        val items = logos.filterIsInstance<JsonObject>()
-
-        return (items.firstOrNull { it.isEnglishLogo() && it.isPng() }
-            ?: items.firstOrNull { it.isEnglishLogo() }
-            ?: items.firstOrNull())
-            ?.get("file_path")
-            ?.let { it as? JsonPrimitive }
-            ?.contentOrNull
-    }
-
-    private fun JsonObject.isEnglishLogo() =
-        (this["iso_639_1"] as? JsonPrimitive)?.contentOrNull == "en"
-
-    private fun JsonObject.isPng() =
-        (this["file_path"] as? JsonPrimitive)?.contentOrNull?.endsWith(".png", ignoreCase = true) == true
 
     private fun isLogoUrl(value: String): Boolean =
         (value.startsWith("http://") || value.startsWith("https://")) &&
@@ -406,41 +365,4 @@ internal object CarouselLogoResolver {
                 response.body.string()
             }
         }.getOrNull()
-
-    private val backdropCache = mutableMapOf<String, String?>()
-
-    suspend fun resolveBackdrop(media: Media): String? = withContext(Dispatchers.IO) {
-        val cacheKey = "backdrop:${media.serviceType}:${media.id}:${media.tmdbId}"
-        if (backdropCache.containsKey(cacheKey)) return@withContext backdropCache[cacheKey]
-
-        val result = when (media.serviceType) {
-            ServiceType.SIMKL -> fromTmdbBackdrop(media.tmdbId, media.format == "MOVIE")
-            else -> null
-        }
-
-        backdropCache[cacheKey] = result
-        result
-    }
-
-    private fun fromTmdbBackdrop(tmdbId: String?, isMovie: Boolean): String? {
-        if (tmdbId.isNullOrBlank()) return null
-        val apiKey = BuildConfig.TMDB_API_KEY.takeIf { it.isNotBlank() } ?: return null
-        val type = if (isMovie) "movie" else "tv"
-        val url = "https://api.themoviedb.org/3/$type/$tmdbId/images?api_key=$apiKey&include_image_language=en,null"
-
-        return getJson(url)
-            ?.let { extractTmdbBackdropPath(it) }
-            ?.let { "https://image.tmdb.org/t/p/w1280$it" }
-    }
-
-    private fun extractTmdbBackdropPath(element: JsonElement): String? {
-        val backdrops = (element as? JsonObject)?.get("backdrops") as? JsonArray ?: return null
-        return backdrops.filterIsInstance<JsonObject>()
-            .maxByOrNull {
-                (it["vote_count"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull() ?: 0
-            }
-            ?.get("file_path")
-            ?.let { it as? JsonPrimitive }
-            ?.contentOrNull
-    }
 }

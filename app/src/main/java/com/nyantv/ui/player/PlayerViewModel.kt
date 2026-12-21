@@ -85,7 +85,7 @@ data class SubtitlePrefs(
     /** Whether the playback-speed control is shown in the player HUD. */
     val showSpeedControl: Boolean = true,
     /** On a playback error, silently try the next stream/server before surfacing the error. */
-    val autoFallback:  Boolean = false,
+    val autoFallback:  Boolean = true,
 )
 
 data class ActiveSkip(val label: String, val startSec: Int, val endSec: Int)
@@ -213,11 +213,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                 episodes.getOrNull(currentEpisodeIndex)?.let { ep ->
                     if (mediaId.isNotEmpty()) {
                         val p = EpisodeProgress(ep.episode_number, positionMs, durationMs)
-                        if (serviceKey == "simkl") {
-                            watchHistoryStore.saveSimkl(mediaId, p)
-                        } else {
-                            watchHistoryStore.saveAnilistMal(anilistId, malId, p)
-                        }
+                        watchHistoryStore.saveAnilistMal(anilistId, malId, p)
                         val meta = episodeMeta.resolveEpisodeMeta(ep.episode_number)
                         viewModelScope.launch {
                             tvWatchNext.updateWatchNext(
@@ -269,15 +265,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     // ── Track loading (new entry point) ────────────────────────────────────────
 
-    /**
-     * Called once per navigation event with the full track list from [PlayerArgs].
-     *
-     * Stream selection logic:
-     *  1. Look for a previously saved quality name in SharedPreferences.
-     *  2. If found in the new list → use it (quality persistence across sessions).
-     *  3. Otherwise → fall back to [PlayerArgs.Snapshot.initialStreamIndex].
-     */
-
     private var episodes: List<SEpisode> = emptyList()
     private var episodeMeta: Map<String, AniZipEpisodeMeta> = emptyMap()
     private var currentEpisodeIndex: Int = -1
@@ -306,9 +293,10 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val streams   = snapshot.streams
         val subtitles = snapshot.subtitleTracks
 
-        val bestIdx = bestQualityIndex(streams.map { it.name }, null)
-            .takeIf { streams.isNotEmpty() }
-            ?: snapshot.initialStreamIndex.coerceIn(0, (streams.size - 1).coerceAtLeast(0))
+        // Preserve the server selected by the user. Automatic selection passes -1.
+        val bestIdx = initialServer(snapshot.initialStreamIndex, streams.size) {
+            bestQualityIndex(streams.map { it.name }, null)
+        }
 
         val initialSubIdx = preferredSubtitleIndex(subtitles)
 
@@ -379,17 +367,12 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val epNum   = episode.episode_number.toInt()
 
         if (mediaId.isNotEmpty()) {
-            if (serviceKey == "simkl") {
-                watchHistoryStore.markWatchedSimkl(mediaId, epNum)
-            } else {
-                watchHistoryStore.markWatchedAnilistMal(anilistId, malId, epNum)
-            }
+            watchHistoryStore.markWatchedAnilistMal(anilistId, malId, epNum)
             // Optionally backfill earlier episodes as watched (e.g. jumped in at ep 5 → 1–4 too).
             if (prefs.getBoolean("track_mark_earlier", false)) {
                 episodes.filter { it.episode_number < episode.episode_number }.forEach { earlier ->
                     val n = earlier.episode_number.toInt()
-                    if (serviceKey == "simkl") watchHistoryStore.markWatchedSimkl(mediaId, n)
-                    else watchHistoryStore.markWatchedAnilistMal(anilistId, malId, n)
+                    watchHistoryStore.markWatchedAnilistMal(anilistId, malId, n)
                 }
             }
             viewModelScope.launch { tvWatchNext.remove(mediaId) }
@@ -407,11 +390,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val dur = _state.value.durationMs
         if (dur <= 0L || pos <= 0L) return
         val p = EpisodeProgress(ep.episode_number, pos, dur)
-        if (serviceKey == "simkl") {
-            watchHistoryStore.saveSimkl(mediaId, p)
-        } else {
-            watchHistoryStore.saveAnilistMal(anilistId, malId, p)
-        }
+        watchHistoryStore.saveAnilistMal(anilistId, malId, p)
         recordHistory(ep.episode_number, pos, dur)
         lastSavedPositionMs = pos
     }
@@ -431,14 +410,13 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                 serviceKey = serviceKey,
                 anilistId  = anilistId,
                 malId      = malId,
-                simklId    = if (serviceKey == "simkl") mediaId else null,
             )
         )
 
         // Two-way sync (Stage 2a): reflect this TV watch in the shared AnimePahe watchlist — anime
         // only, when the show is AniList-matched and sync is configured. Presence + status only.
         val alId = anilistId?.toIntOrNull()
-        if (serviceKey != "simkl" && alId != null && animePaheStore.isConfigured) {
+        if (alId != null && animePaheStore.isConfigured) {
             viewModelScope.launch {
                 runCatching {
                     animePaheService.upsertWatching(
@@ -531,11 +509,14 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                     // Auto-select rather than prompting every episode.
                     val currentQuality = _state.value.streams
                         .getOrNull(_state.value.selectedStreamIndex)?.name
-                    val idx = bestQualityIndex(videos.map { it.quality.ifBlank { "Stream" } }, currentQuality)
+                    val idx = bestQualityIndex(videos.mapIndexed { i, video -> video.videoTitle.ifBlank { "Server ${i + 1}" } }, currentQuality)
                     loadEpisodeVideos(videos, idx, episode, targetIndex)
                 }
-                .onFailure {
-                    _state.update { it.copy(episodeNavigating = false) }
+                .onFailure { failure ->
+                    if (failure is kotlinx.coroutines.CancellationException) throw failure
+                    _state.update {
+                        it.copy(episodeNavigating = false, error = "Couldn’t load servers for this episode. Try again or change extension.")
+                    }
                 }
         }
     }
@@ -564,15 +545,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         episode:     SEpisode,
         newIndex:    Int,
     ) {
-        val streams = videos.map { v ->
-            StreamTrack(
-                name    = v.quality.ifBlank { "Stream" },
-                url     = v.videoUrl.takeIf { it.isNotBlank() && it != "null" } ?: v.videoPageUrl,
-                headers = v.headers?.toMultimap()
-                    ?.mapValues { it.value.firstOrNull() ?: "" }
-                    ?: emptyMap(),
-            )
-        }
+        val streams = videos.mapIndexed { i, video -> video.toStreamTrack(i) }
         val subs = videos
             .flatMap { v ->
                 val streamDomain = extractDomain(
@@ -709,7 +682,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private var usingMpv = false
     private fun loadUri(uri: String, headers: Map<String, String> = emptyMap()) {
         usingMpv = prefs.getString("player_engine", "exoplayer") == "libmpv"
-        Log.d(TAG, "loadUri: $uri")
         pendingUri = uri
         pendingHeaders = headers
         maybeStartPending()
@@ -722,13 +694,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         if (!surfaceReady) return
         pendingSurface?.let { svc.setSurface(it) }
         val uri = pendingUri ?: return
-        Log.d(TAG, "maybeStartPending: firing load($uri)")
-        if (pendingHeaders.isEmpty()) {
-            svc.load(uri, 0L)
-        } else {
-            val headersJson = org.json.JSONObject(pendingHeaders).toString()
-            svc.loadWithHeaders(uri, headersJson, 0L)
-        }
+        svc.loadWithHeaders(uri, org.json.JSONObject(pendingHeaders).toString(), 0L)
         pendingUri = null
         pendingHeaders = emptyMap()
     }
@@ -861,7 +827,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         seekStepSec   = prefs.getInt("seek_step_sec",     10),
         autoPlayNext  = prefs.getBoolean("autoplay_next", false),
         showSpeedControl = prefs.getBoolean("show_speed_control", true),
-        autoFallback  = prefs.getBoolean("auto_fallback",  false),
+        autoFallback  = prefs.getBoolean("auto_fallback",  true),
     )
 
     private fun saveSubtitlePrefs(p: SubtitlePrefs) {
@@ -889,3 +855,13 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         super.onCleared()
     }
 }
+internal fun Video.toStreamTrack(index: Int) = StreamTrack(
+    name = videoTitle.ifBlank { "Server ${index + 1}" },
+    url = videoUrl,
+    headers = headers?.toMultimap()?.mapValues { (key, values) ->
+        values.joinToString(if (key.equals("Cookie", true)) "; " else ", ")
+    }.orEmpty(),
+)
+
+internal inline fun initialServer(selected: Int, count: Int, automatic: () -> Int): Int =
+    if (selected in 0 until count) selected else automatic()

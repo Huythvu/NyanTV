@@ -35,6 +35,7 @@ fun TrackingScreen(
     val context = LocalContext.current
     val playerPrefs = remember { context.getSharedPreferences("nyantv_player_prefs", Context.MODE_PRIVATE) }
 
+    val mirror by vm.mirrorWatched.collectAsStateWithLifecycle()
     val trackingMode  by vm.trackingMode.collectAsStateWithLifecycle()
     val autoComplete  by vm.autoCompleteTracking.collectAsStateWithLifecycle()
     val askOnce       by vm.askOncePerSeries.collectAsStateWithLifecycle()
@@ -78,6 +79,12 @@ fun TrackingScreen(
         // ── Options ──────────────────────────────────────────────────────────
         SectionCard(title = "Options") {
             Column(modifier = Modifier.padding(8.dp)) {
+                ToggleRow(
+                    "Update both watch lists",
+                    "Send watched episodes to AniList and MyAnimeList when both are connected.",
+                    mirror,
+                ) { vm.setMirrorWatched(it) }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 ToggleRow(
                     "Mark earlier episodes watched",
                     "Starting an episode marks all earlier ones watched too",

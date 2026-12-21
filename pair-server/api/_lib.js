@@ -1,3 +1,5 @@
+import { webcrypto as crypto } from 'node:crypto';
+
 // Shared helpers for the NyanTV pairing relay. Files prefixed with "_" are not routed by Vercel.
 //
 // Minimal Redis/KV client over the Upstash REST API — zero dependencies. Works with either the
@@ -14,7 +16,9 @@ async function kvCommand(args) {
     body: JSON.stringify(args),
   });
   if (!resp.ok) throw new Error(`KV ${args[0]} failed: ${resp.status} ${(await resp.text()).slice(0, 120)}`);
-  return (await resp.json()).result;
+  const payload = await resp.json();
+  if (payload.error || !Object.hasOwn(payload, 'result')) throw new Error('KV command failed');
+  return payload.result;
 }
 
 export const kv = {

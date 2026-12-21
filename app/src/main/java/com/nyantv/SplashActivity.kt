@@ -7,7 +7,6 @@ import android.os.Bundle
 import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.activity.viewModels
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
@@ -23,23 +22,14 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.core.app.ActivityOptionsCompat
 import androidx.lifecycle.lifecycleScope
-import androidx.lifecycle.ViewModelProvider
-import com.nyantv.viewmodel.AppViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.coroutines.flow.first
 
 @SuppressLint("CustomSplashScreen")
 class SplashActivity : ComponentActivity() {
 
-    private val vm: AppViewModel by viewModels {
-        ViewModelProvider.AndroidViewModelFactory.getInstance(application)
-    }
     private var mediaPlayer: MediaPlayer? = null
     private var hasNavigated = false
-    private var soundDone = false
-    private var dataReady = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -53,25 +43,13 @@ class SplashActivity : ComponentActivity() {
 
         setContent { SplashScreen() }
 
-        lifecycleScope.launch {
-            delay(300)
-
-            withTimeoutOrNull(5_000) {
-                vm.trending.first { it.isNotEmpty() }
-            }
-
-            dataReady = true
-            maybeNavigate()
-        }
-
         // ── Sound ─────────────────────────────────────────────────────────────
         try {
-            mediaPlayer = MediaPlayer.create(this, R.raw.splash_sound)
+            mediaPlayer = MediaPlayer.create(this, R.raw.splash_sound) ?: return navigateToMain()
             mediaPlayer?.setOnCompletionListener {
                 lifecycleScope.launch {
                     delay(500)
-                    soundDone = true
-                    maybeNavigate()
+                    navigateToMain()
                 }
             }
             mediaPlayer?.start()
@@ -79,14 +57,9 @@ class SplashActivity : ComponentActivity() {
             e.printStackTrace()
             lifecycleScope.launch {
                 delay(1_500)
-                soundDone = true
-                maybeNavigate()
+                navigateToMain()
             }
         }
-    }
-
-    private fun maybeNavigate() {
-        if (soundDone && dataReady) navigateToMain()
     }
 
     private fun navigateToMain() {

@@ -27,21 +27,9 @@ android {
         versionCode = 5
         versionName = "1.3.1"
 
-        buildConfigField("String", "ANILIST_CLIENT_ID",     "\"${secret("ANILIST_CLIENT_ID")}\"")
-        buildConfigField("String", "ANILIST_CLIENT_SECRET", "\"${secret("ANILIST_CLIENT_SECRET")}\"")
         buildConfigField("String", "MAL_CLIENT_ID",         "\"${secret("MAL_CLIENT_ID")}\"")
-        buildConfigField("String", "MAL_CLIENT_SECRET",     "\"${secret("MAL_CLIENT_SECRET")}\"")
-        buildConfigField("String", "SIMKL_CLIENT_ID",       "\"${secret("SIMKL_CLIENT_ID")}\"")
-        buildConfigField("String", "SIMKL_CLIENT_SECRET",   "\"${secret("SIMKL_CLIENT_SECRET")}\"")
-        buildConfigField("String", "TMDB_API_KEY",          "\"${secret("TMDB_API_KEY")}\"")
-        // Optional dev convenience: a pre-obtained AniList access token (debug "Dev sign-in" button).
-        // Sanitize it — trim whitespace, drop accidental surrounding quotes, and escape backslashes/
-        // quotes — so a copy-paste with quotes can't break the generated BuildConfig Java.
-        val anilistDevToken = secret("ANILIST_DEV_TOKEN").trim().removeSurrounding("\"")
-            .replace("\\", "\\\\").replace("\"", "\\\"")
-        buildConfigField("String", "ANILIST_DEV_TOKEN",     "\"$anilistDevToken\"")
         buildConfigField("String", "REDIRECT_URI",          "\"nyantv://callback\"")
-        buildConfigField("String", "PAIR_BASE_URL",         "\"${secret("PAIR_BASE_URL").ifBlank { "https://nyan-tv.vercel.app" }}\"")
+        buildConfigField("String", "PAIR_BASE_URL",         "\"${secret("PAIR_BASE_URL")}\"")
         // AnimePahe Watchlist sync (companion Chrome extension, Firebase/Firestore backed).
         // These are the extension's PUBLIC web client config — safe to embed; overridable via
         // local.properties. Reads are a plain key-only Firestore REST GET (rules allow get by id).
@@ -110,6 +98,7 @@ android {
 }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
     implementation("androidx.compose.runtime:runtime-saveable:1.11.0")
     implementation("androidx.compose.foundation:foundation:1.11.0")
     implementation("androidx.compose.foundation:foundation-layout:1.11.0")

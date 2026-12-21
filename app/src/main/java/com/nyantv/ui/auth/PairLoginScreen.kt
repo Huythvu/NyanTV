@@ -47,7 +47,7 @@ private fun qrBitmap(text: String, size: Int = 512): ImageBitmap {
 
 /**
  * Device-pairing login: shows a QR/code, the user signs in on their phone/PC (a real browser,
- * past Cloudflare), and the TV polls the relay until the token arrives.
+ * on the provider’s website), and the TV polls the relay until the token arrives.
  */
 @Composable
 fun PairLoginScreen(
@@ -65,63 +65,53 @@ fun PairLoginScreen(
 
     BackHandler { onBack() }
 
-    LaunchedEffect(attempt) {
+    LaunchedEffect(attempt, provider) {
         error = null
         session = null
         status = "Requesting a code…"
-        val s = client.newSession(provider)
-        if (s == null) {
-            val detail = client.lastError
-            // A TLS/certificate failure on this flow is almost always a wrong device clock (the
-            // cert looks out-of-date), so point the user there instead of "check your connection".
-            val looksLikeTls = detail != null && listOf(
-                "chain validation", "certificate", "cert path", "certpath",
-                "trust anchor", "ssl", "handshake", "validation failed",
-            ).any { detail.contains(it, ignoreCase = true) }
-            error = buildString {
-                append("Couldn't reach the pairing server")
-                if (detail != null) append(" ($detail)")
-                append(".\n")
-                if (looksLikeTls) {
-                    append("This usually means the device's date & time is wrong. ")
-                    append("Fix the clock (Settings → Date & time) and try again.")
-                } else {
-                    append("Check your connection and try again.")
-                }
-            }
+        if (client.origin == null) {
+            error = "Phone sign-in is unavailable in this build. Existing accounts stay connected."
             return@LaunchedEffect
         }
-        session = s
-        status = "Waiting for you to sign in…"
-        val deadline = System.currentTimeMillis() + s.expiresIn * 1000L
-        while (System.currentTimeMillis() < deadline) {
-            delay(2500)
-            when (val r = client.poll(s.code)) {
-                is PollResult.Code -> {
-                    status = "Finishing sign-in…"
-                    val ok = when (provider) {
-                        "mal"  -> vm.exchangePairedMalCode(r.authCode, r.codeVerifier.orEmpty(), r.redirectUri)
-                        else   -> vm.exchangePairedAnilistCode(r.authCode, r.redirectUri)
+        try {
+            val current = client.newSession(provider) ?: kotlin.error("Invalid session")
+            session = current
+            try {
+                status = "Waiting for your phone…"
+                val deadline = android.os.SystemClock.elapsedRealtime() + 600_000L
+                var failures = 0
+                while (android.os.SystemClock.elapsedRealtime() < deadline) {
+                    delay(3000)
+                    val result = try {
+                        client.poll(current).also { failures = 0 }
+                    } catch (e: java.io.IOException) {
+                        if (++failures >= 3) throw e
+                        continue
                     }
-                    if (ok) {
-                        status = "Signed in!"
-                        onSuccess()
-                    } else {
-                        error = "Signed in, but finishing on the device failed. Tap retry."
+                    when (result) {
+                        PollResult.Pending -> continue
+                        PollResult.Expired -> break
+                        PollResult.Failed -> {
+                            error = "Authorization was cancelled or failed. Request a new code."
+                            return@LaunchedEffect
+                        }
+                        is PollResult.Done -> {
+                            status = "Connecting your account…"
+                            if (vm.finishPairing(provider, result.tokens)) onSuccess()
+                            else error = "Couldn’t confirm your $serviceName account. Try again."
+                            return@LaunchedEffect
+                        }
                     }
-                    return@LaunchedEffect
                 }
-                is PollResult.Done -> {
-                    status = "Signed in!"
-                    vm.applyPairedAnilistToken(r.accessToken)
-                    onSuccess()
-                    return@LaunchedEffect
-                }
-                PollResult.Expired -> { error = "This code expired. Tap retry for a new one."; return@LaunchedEffect }
-                PollResult.Pending -> {}
+                error = "This code expired. Request a new code."
+            } finally {
+                client.cancel(current)
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            error = "Can’t connect to phone pairing right now. Try again later."
         }
-        error = "This code expired. Tap retry for a new one."
     }
 
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -132,9 +122,9 @@ fun PairLoginScreen(
                 // making the Cancel label invisible while the button still worked).
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(32.dp),
+                .padding(18.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(9.dp),
         ) {
             Text(
                 "Sign in with $serviceName",
@@ -143,7 +133,8 @@ fun PairLoginScreen(
                 color = MaterialTheme.colorScheme.onBackground,
             )
             Text(
-                "Scan the code with your phone — or open the link on any device — log in to $serviceName there, and this screen continues automatically.",
+                if (error == null) "Scan with your phone, then enter the six digits below."
+                else "Phone pairing",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
                 textAlign = TextAlign.Center,
@@ -154,7 +145,7 @@ fun PairLoginScreen(
             when {
                 error != null -> {
                     Text(error!!, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
-                    Button(onClick = { attempt++ }, modifier = Modifier.focusBorder(RoundedCornerShape(50))) {
+                    if (client.origin != null) Button(onClick = { attempt++ }, modifier = Modifier.focusBorder(RoundedCornerShape(50))) {
                         Text("Retry")
                     }
                 }
@@ -168,15 +159,15 @@ fun PairLoginScreen(
                         bitmap = qr,
                         contentDescription = "Pairing QR code",
                         modifier = Modifier
-                            .size(240.dp)
+                            .size(194.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .background(Color.White)
                             .padding(12.dp),
                     )
-                    Text(s.verifyUrl, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.Center)
+                    Text(client.origin.orEmpty(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.Center)
                     Text(
-                        "Code: ${s.code}",
-                        style = MaterialTheme.typography.titleMedium.copy(letterSpacing = 2.sp),
+                        s.pin,
+                        style = MaterialTheme.typography.headlineMedium.copy(letterSpacing = 5.sp),
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onBackground,
                     )

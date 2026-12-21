@@ -37,8 +37,6 @@ data class Media(
     val recommendations: List<Media> = emptyList(),
     val nextAiringEpisode: AiringEpisode? = null,
     val popularity: Int? = null,
-    val imdbId: String? = null,
-    val tmdbId: String? = null,
 )
 
 data class AiringEpisode(val airingAt: Long, val episode: Int)
@@ -55,7 +53,7 @@ data class TrackedMedia(
     val totalEpisodes: Int? = null,
     val averageScore: Int? = null,
     val score: Float? = null,
-    val isMovie: Boolean? = null,
+    val banner: String? = null,
     val status: String? = null,           // airing status (RELEASING / FINISHED / …)
     val nextAiringEpisode: AiringEpisode? = null,
 )
@@ -140,6 +138,7 @@ fun JsonObject.toTrackedMedia(): TrackedMedia {
         title          = titleObj?.get("english")?.jsonPrimitive?.contentOrNull
             ?: titleObj?.get("romaji")?.jsonPrimitive?.contentOrNull ?: "?",
         poster         = cover?.get("large")?.jsonPrimitive?.contentOrNull,
+        banner         = media?.get("bannerImage")?.jsonPrimitive?.contentOrNull,
         watchingStatus = this["status"]?.jsonPrimitive?.contentOrNull.normalizeStatus(),
         episodeCount   = this["progress"]?.jsonPrimitive?.intOrNull,
         totalEpisodes  = media?.get("episodes")?.jsonPrimitive?.intOrNull,

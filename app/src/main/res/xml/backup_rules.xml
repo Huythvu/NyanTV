@@ -1,0 +1,5 @@
+<full-backup-content>
+    <exclude domain="sharedpref" path="anilist_prefs.xml" />
+    <exclude domain="sharedpref" path="mal_prefs.xml" />
+    <exclude domain="sharedpref" path="simkl_prefs.xml" />
+</full-backup-content>

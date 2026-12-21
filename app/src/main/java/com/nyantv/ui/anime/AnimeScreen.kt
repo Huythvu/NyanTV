@@ -93,7 +93,7 @@ private fun SearchButton(modifier: Modifier = Modifier, onClick: () -> Unit, ser
                 tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
             )
             Text(
-                text  ="Search ${if (serviceType == ServiceType.SIMKL) "movies and shows" else "anime"}…",
+                text  ="Search anime…",
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
             )

@@ -1,8 +1,6 @@
 package com.nyantv.data
 
 import android.content.Context
-import com.nyantv.BuildConfig
-import eu.kanade.tachiyomi.network.NetworkHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -13,9 +11,6 @@ import okhttp3.*
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.util.concurrent.TimeUnit
-import androidx.core.content.edit
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.launch
 
 private const val GQL_URL = "https://graphql.anilist.co"
 private const val PREFS    = "anilist_prefs"
@@ -33,7 +28,8 @@ class AnilistService(context: Context) : MediaService {
     private val json = Json { ignoreUnknownKeys = true; coerceInputValues = true }
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    private var token: String? = prefs.getString(TOKEN_KEY, null)
+    private val sessions = TrackerSessionStore(prefs, "anilist", TOKEN_KEY)
+    @Volatile private var token: String? = sessions.read()?.access
 
     // ── State flows ────────────────────────────────────────────────────────────
     private val _isLoggedIn       = MutableStateFlow(token != null)
@@ -60,111 +56,20 @@ class AnilistService(context: Context) : MediaService {
 
     // ── Auth ───────────────────────────────────────────────────────────────────
 
-    override fun authUrl(): String {
-        val clientId = BuildConfig.ANILIST_CLIENT_ID
-        val redirect = BuildConfig.REDIRECT_URI
-        // Token arrives via the nyantv://callback redirect, caught by the in-app WebView.
-        return "https://anilist.co/api/v2/oauth/authorize" +
-                  "?client_id=$clientId&redirect_uri=$redirect&response_type=code"
-    }
-
-    /** Call from MainActivity when deep-link nyantv://callback?code=... arrives */
-    suspend fun handleAuthCallback(code: String) = withContext(Dispatchers.IO) {
-        val clientId     = BuildConfig.ANILIST_CLIENT_ID
-        val clientSecret = BuildConfig.ANILIST_CLIENT_SECRET
-        val redirect     = BuildConfig.REDIRECT_URI
-        val body = "grant_type=authorization_code" +
-                   "&client_id=$clientId" +
-                   "&client_secret=$clientSecret" +
-                   "&redirect_uri=$redirect" +
-                   "&code=$code"
-        val req = Request.Builder()
-            .url("https://anilist.co/api/v2/oauth/token")
-            .post(body.toRequestBody("application/x-www-form-urlencoded".toMediaType()))
-            .build()
-        val resp = http.newCall(req).execute()
-        if (resp.isSuccessful) {
-            val data = json.parseToJsonElement(resp.body.string()).jsonObject
-            token = data["access_token"]!!.jsonPrimitive.content
-            prefs.edit { putString(TOKEN_KEY, token) }
-            _isLoggedIn.value = true
-            fetchUserProfile()
-            refreshUserLists()
-        }
-    }
-
-    /**
-     * Exchange a paired auth code for an access token on-device. The relay hands back the code (and
-     * the redirect_uri it was issued for, which must match) instead of exchanging it, because this
-     * request must clear AniList's Cloudflare: it goes out through the Cloudflare-aware NetworkHelper
-     * client (browser UA + challenge interceptor) from the user's residential IP. Returns true on
-     * success. Mirrors the relay's old JSON request body.
-     */
-    /**
-     * Warm up a Cloudflare clearance cookie: a GET to a normal AniList page lets the WebView-backed
-     * interceptor solve the challenge and bank a cf_clearance cookie in the shared jar. The token
-     * endpoint is POST-only and can't be solved directly, but once the jar has clearance the POST
-     * rides through without a challenge.
-     */
-    private suspend fun warmUpCloudflare() {
-        android.util.Log.d("AnilistService", "Cloudflare warm-up: start")
-        runCatching {
-            val warm = Request.Builder().url("https://anilist.co/").get().build()
-            NetworkHelper.requireInstance().client.newCall(warm).execute().use {
-                android.util.Log.d("AnilistService", "Cloudflare warm-up: HTTP ${it.code}")
-                it.body.string()
-            }
-        }.onFailure { android.util.Log.w("AnilistService", "Cloudflare warm-up failed (continuing): ${it.message}") }
-        android.util.Log.d("AnilistService", "Cloudflare warm-up: done")
-    }
-
-    suspend fun exchangePairedCode(code: String, redirectUri: String): Boolean = withContext(Dispatchers.IO) {
-        warmUpCloudflare()   // bank a cf_clearance cookie before the POST-only /token request
-        val payload = buildJsonObject {
-            put("grant_type", "authorization_code")
-            put("client_id", BuildConfig.ANILIST_CLIENT_ID)
-            put("client_secret", BuildConfig.ANILIST_CLIENT_SECRET)
-            put("redirect_uri", redirectUri)
-            put("code", code)
-        }.toString()
-        val req = Request.Builder()
-            .url("https://anilist.co/api/v2/oauth/token")
-            .header("Accept", "application/json")
-            .post(payload.toRequestBody("application/json".toMediaType()))
-            .build()
-        android.util.Log.d("AnilistService", "paired exchange: client_id=${BuildConfig.ANILIST_CLIENT_ID}, redirect_uri=$redirectUri")
-        val accessToken = runCatching {
-            NetworkHelper.requireInstance().client.newCall(req).execute().use { resp ->
-                val bodyText = resp.body.string()
-                if (!resp.isSuccessful) {
-                    android.util.Log.e("AnilistService", "paired exchange HTTP ${resp.code}: ${bodyText.take(300)}")
-                    return@use null
-                }
-                json.parseToJsonElement(bodyText).jsonObject["access_token"]?.jsonPrimitive?.contentOrNull
-            }
-        }.getOrElse { e -> android.util.Log.e("AnilistService", "paired exchange threw", e); null }
-        if (accessToken == null) return@withContext false
-        android.util.Log.d("AnilistService", "paired exchange: SUCCESS")
+    suspend fun applyAccessToken(accessToken: String): Boolean = withContext(Dispatchers.IO) {
+        val viewer = fetchProfile(accessToken) ?: return@withContext false
+        sessions.save(TrackerSessionStore.Session(accessToken, null, null))
         token = accessToken
-        prefs.edit { putString(TOKEN_KEY, token) }
+        _profile.value = viewer
         _isLoggedIn.value = true
-        fetchUserProfile()
-        refreshUserLists()
+        _animeList.value = emptyList()
+        runCatching { refreshUserLists() }
         true
-    }
-
-    /** Apply an access token obtained out-of-band (e.g. from the device-pairing relay). */
-    suspend fun applyAccessToken(accessToken: String) = withContext(Dispatchers.IO) {
-        token = accessToken
-        prefs.edit { putString(TOKEN_KEY, token) }
-        _isLoggedIn.value = true
-        fetchUserProfile()
-        refreshUserLists()
     }
 
     override suspend fun logout() {
         token = null
-        prefs.edit { remove(TOKEN_KEY) }
+        sessions.clear()
         _isLoggedIn.value = false
         _profile.value = null
         _animeList.value = emptyList()
@@ -175,10 +80,8 @@ class AnilistService(context: Context) : MediaService {
             _isLoggedIn.value = true
             withContext(Dispatchers.IO) {
                 runCatching {
-                    coroutineScope {
-                        launch { fetchUserProfile() }
-                        launch { refreshUserLists() }
-                    }
+                    // refreshUserLists fetches the profile first when needed.
+                    refreshUserLists()
                 }.onFailure {
                     android.util.Log.e("AnilistService", "autoLogin failed", it)
                 }
@@ -188,19 +91,26 @@ class AnilistService(context: Context) : MediaService {
 
     // ── Profile ────────────────────────────────────────────────────────────────
 
-    private suspend fun fetchUserProfile() = withContext(Dispatchers.IO) {
-        val viewer = gql("""{ Viewer {
+    private suspend fun fetchUserProfile() {
+        val current = token ?: return
+        val profile = fetchProfile(current) ?: return
+        if (token == current) _profile.value = profile
+    }
+
+    private suspend fun fetchProfile(access: String): Profile? = withContext(Dispatchers.IO) {
+        val result = gql("""{ Viewer {
         id name
         avatar { large }
         bannerImage
         statistics { anime { count episodesWatched meanScore } }
-    } }""")["data"]?.jsonObject?.get("Viewer")
+    } }""", auth = access)
+        val viewer = (result["data"] as? JsonObject)?.get("Viewer")
 
-        if (viewer == null || viewer is JsonNull) return@withContext
+        if (viewer == null || viewer is JsonNull) return@withContext null
 
         val data = viewer.jsonObject
-        _profile.value = Profile(
-            id              = data["id"]?.jsonPrimitive?.contentOrNull,
+        Profile(
+            id              = data["id"]?.jsonPrimitive?.contentOrNull ?: return@withContext null,
             name            = data["name"]?.jsonPrimitive?.contentOrNull,
             avatar          = data["avatar"]?.jsonObject?.get("large")?.jsonPrimitive?.contentOrNull,
             banner          = data["bannerImage"]?.jsonPrimitive?.contentOrNull,
@@ -311,7 +221,7 @@ class AnilistService(context: Context) : MediaService {
             _profile.value?.id?.toIntOrNull() ?: return@withContext
         }
         val data = gql(USER_LIST_QUERY, mapOf("userId" to profileId))
-        val lists = data["data"]?.jsonObject
+        val lists = (data["data"] as? JsonObject)
             ?.get("MediaListCollection")?.jsonObject
             ?.get("lists")?.jsonArray ?: return@withContext
         _animeList.value = lists
@@ -324,6 +234,23 @@ class AnilistService(context: Context) : MediaService {
         _currentMedia.value = _animeList.value.firstOrNull { it.id == id }
     }
 
+    override suspend fun playbackProgress(id: String): PlaybackProgress {
+        checkNotNull(token)
+        val query = $$"""query($id:Int!) { Viewer { id } Media(id:$id, type:ANIME) {
+            episodes mediaListEntry { progress }
+        } }"""
+        val response = gql(query, mapOf("id" to id.toInt()))
+        check(response["errors"] == null)
+        val data = response.getValue("data").jsonObject
+        check(data.getValue("Viewer").jsonObject["id"] != null)
+        val media = data.getValue("Media").jsonObject
+        val entry = media.getValue("mediaListEntry")
+        return PlaybackProgress(
+            if (entry is JsonNull) 0 else entry.jsonObject.getValue("progress").jsonPrimitive.int,
+            media["episodes"]?.jsonPrimitive?.intOrNull
+        )
+    }
+
     override suspend fun updateEntry(id: String, status: String?, progress: Int?, score: Float?) =
         withContext(Dispatchers.IO) {
             val vars = buildJsonObject {
@@ -332,7 +259,8 @@ class AnilistService(context: Context) : MediaService {
                 progress?.let { put("progress", it) }
                 score?.let    { put("score",    it) }
             }
-            gql(UPDATE_MUTATION, emptyMap(), vars)
+            val result = gql(UPDATE_MUTATION, emptyMap(), vars)
+            check(result["data"]?.jsonObject?.get("SaveMediaListEntry") is JsonObject)
             refreshUserLists()
             setCurrentMedia(id)
         }
@@ -411,7 +339,8 @@ class AnilistService(context: Context) : MediaService {
     private suspend fun gql(
         query: String,
         variables: Map<String, Any> = emptyMap(),
-        variablesJson: JsonObject? = null
+        variablesJson: JsonObject? = null,
+        auth: String? = token
     ): JsonObject = withContext(Dispatchers.IO) {
         val vars = variablesJson ?: buildJsonObject {
             variables.forEach { (k, v) ->
@@ -430,12 +359,14 @@ class AnilistService(context: Context) : MediaService {
         val req = Request.Builder()
             .url(GQL_URL)
             .post(bodyJson.toString().toRequestBody("application/json".toMediaType()))
-            .apply { token?.let { header("Authorization", "Bearer $it") } }
+            .apply { auth?.let { header("Authorization", "Bearer $it") } }
             .header("Content-Type", "application/json")
             .header("Accept", "application/json")
             .build()
-        val resp = http.newCall(req).execute()
-        json.parseToJsonElement(resp.body.string()).jsonObject
+        http.newCall(req).execute().use { resp ->
+            check(resp.isSuccessful) { "AniList request failed (HTTP ${resp.code})" }
+            json.parseToJsonElement(resp.body.string()).jsonObject
+        }
     }
 
     // Cover-provider
@@ -528,7 +459,7 @@ class AnilistService(context: Context) : MediaService {
         val USER_LIST_QUERY = $$"""
         query($userId: Int) { MediaListCollection(userId: $userId, type:ANIME, sort:UPDATED_TIME_DESC) {
           lists { entries { status progress score
-            media { id title { romaji english } coverImage { large } episodes popularity averageScore status nextAiringEpisode { airingAt episode } }
+            media { id title { romaji english } coverImage { large } bannerImage episodes popularity averageScore status nextAiringEpisode { airingAt episode } }
           } }
         } }
         """.trimIndent()

@@ -152,7 +152,7 @@ class PlayerService : Service() {
                     }
                 }.getOrDefault(emptyMap())
 
-                Log.d("NyanExt", "Player load: uri=$uri | engine=${if (useMpv()) "mpv" else "exo"} | " +
+                Log.d("NyanExt", "Player load: engine=${if (useMpv()) "mpv" else "exo"} | " +
                     "headerKeys=${headers.keys} | hasReferer=${headers.keys.any { it.equals("Referer", true) }} | " +
                     "hasUA=${headers.keys.any { it.equals("User-Agent", true) }}")
 
@@ -167,7 +167,7 @@ class PlayerService : Service() {
                 } else {
                     usingMpv = false
                     val dataSourceFactory = androidx.media3.datasource.DefaultHttpDataSource.Factory()
-                        .setUserAgent(headers["User-Agent"] ?: "Mozilla/5.0")
+                        .setUserAgent(headers.entries.firstOrNull { it.key.equals("User-Agent", true) }?.value ?: "Mozilla/5.0")
                         .setDefaultRequestProperties(headers)
                         .setConnectTimeoutMs(15_000)
                         .setReadTimeoutMs(15_000)

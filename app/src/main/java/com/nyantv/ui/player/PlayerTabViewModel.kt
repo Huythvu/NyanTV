@@ -8,7 +8,6 @@ import com.nyantv.AniZipEpisodeMeta
 import com.nyantv.AniZipService
 import com.nyantv.AniskipService
 import com.nyantv.EpisodeSkipTimes
-import com.nyantv.IntroDbService
 import com.nyantv.JikanService
 import com.nyantv.data.ServiceType
 import com.nyantv.extensions.AniyomiExtensions
@@ -94,27 +93,14 @@ class PlayerTabViewModel(
 
     fun refreshWatchProgress() {
         _episodeProgressMap.value = emptyMap()
-
-        _resumeProgress.value = if (serviceKey == "simkl") {
-            watchHistoryStore.loadSimkl(mediaId)
-        } else {
-            watchHistoryStore.loadAnilistMal(anilistId = anilistId, malId = _malId)
-        }
-        _watchedEpisodes.value = if (serviceKey == "simkl") {
-            watchHistoryStore.getWatchedSimkl(mediaId)
-        } else {
-            watchHistoryStore.getWatchedAnilistMal(anilistId = anilistId, malId = _malId)
-        }
+        _resumeProgress.value = watchHistoryStore.loadAnilistMal(anilistId, _malId)
+        _watchedEpisodes.value = watchHistoryStore.getWatchedAnilistMal(anilistId, _malId)
     }
 
     fun episodeProgressFor(episodeNumber: Float): EpisodeProgress? {
         val cached = _episodeProgressMap.value[episodeNumber.toInt()]
         if (cached != null) return cached
-        val loaded = if (serviceKey == "simkl") {
-            watchHistoryStore.loadEpisodeProgressSimkl(mediaId, episodeNumber)
-        } else {
-            watchHistoryStore.loadEpisodeProgressAnilistMal(anilistId, _malId, episodeNumber)
-        }
+        val loaded = watchHistoryStore.loadEpisodeProgressAnilistMal(anilistId, _malId, episodeNumber)
         if (loaded != null) {
             _episodeProgressMap.update { it + (episodeNumber.toInt() to loaded) }
         }
@@ -124,7 +110,6 @@ class PlayerTabViewModel(
     private val _state = MutableStateFlow(PlayerTabUiState())
     val state: StateFlow<PlayerTabUiState> = _state.asStateFlow()
     private var _malId: String? = malId
-    private var imdbId: String? = null
 
     private val _fillerEpisodes = MutableStateFlow<Set<Int>>(emptySet())
     val fillerEpisodes: StateFlow<Set<Int>> = _fillerEpisodes
@@ -215,7 +200,7 @@ class PlayerTabViewModel(
             }
         }
 
-        if (serviceKey != "simkl" && malId != null) {
+        if (malId != null) {
             viewModelScope.launch {
                 _fillerEpisodes.value = JikanService.getFillerEpisodes(malId)
             }
@@ -532,7 +517,6 @@ class PlayerTabViewModel(
         loadEpisodeMetadata()
     }
 
-    fun setImdbId(id: String) { imdbId = id }
 
     private fun loadEpisodeMetadata() {
         val anilistId = anilistId
@@ -540,7 +524,6 @@ class PlayerTabViewModel(
         val key = when (serviceType) {
             ServiceType.ANILIST -> anilistId?.let { "anilist:$it" }
             ServiceType.MAL     -> malId?.let     { "mal:$it" }
-            ServiceType.SIMKL   -> null
         } ?: return
 
         if (episodeMetaKey == key && _state.value.episodeMeta.isNotEmpty()) return
@@ -551,7 +534,6 @@ class PlayerTabViewModel(
             val result = when (serviceType) {
                 ServiceType.ANILIST -> AniZipService.getEpisodesByAnilistId(anilistId!!)
                 ServiceType.MAL     -> AniZipService.getEpisodesByMalId(malId!!)
-                ServiceType.SIMKL   -> emptyMap()
             }
             _state.update { it.copy(episodeMeta = result) }
         }
@@ -561,10 +543,6 @@ class PlayerTabViewModel(
         viewModelScope.launch {
             _state.update { it.copy(skipTimes = null) }
             val result: EpisodeSkipTimes? = when {
-                serviceKey == "simkl" -> {
-                    val iid = imdbId ?: return@launch
-                    IntroDbService.getSkipTimes(iid, season = "1", episode = episodeNumber.toInt().toString())
-                }
                 _malId != null -> AniskipService.getSkipTimes(
                     malId         = _malId!!,
                     episodeNumber = episodeNumber.toInt().toString(),
@@ -575,16 +553,11 @@ class PlayerTabViewModel(
         }
     }
 
-    fun loadSkipTimesSimkl(imdbId: String, season: String, episode: String) {
-        viewModelScope.launch {
-            _state.update { it.copy(skipTimes = null) }
-            val result = IntroDbService.getSkipTimes(imdbId, season, episode)
-            _state.update { it.copy(skipTimes = result) }
-        }
-    }
 
     fun selectSource(source: SearchableSource) {
         if (source.id == _state.value.selectedSource?.id) return
+        episodeJob?.cancel()
+        clearStreams()
         userSelectedSource = true
         _state.update {
             it.copy(
@@ -699,23 +672,38 @@ class PlayerTabViewModel(
         }
     }
 
-    private fun loadEpisodes(source: SearchableSource, anime: SAnime, retryCount: Int = 0) {
-        viewModelScope.launch {
+    private var episodeJob: Job? = null
+
+    private fun loadEpisodes(source: SearchableSource, anime: SAnime) {
+        episodeJob?.cancel()
+        episodeJob = viewModelScope.launch {
             _state.update { it.copy(episodeState = EpisodeState.Loading) }
-            runCatching { withContext(Dispatchers.IO) { source.getEpisodes(anime) } }
-                .onSuccess { episodes ->
+            repeat(3) { attempt ->
+                try {
+                    val episodes = withContext(Dispatchers.IO) { source.getEpisodes(anime) }
                     _state.update {
                         it.copy(episodeState = EpisodeState.Success(episodes.sortedBy { ep -> ep.episode_number }))
                     }
-                }
-                .onFailure { e ->
-                    if (retryCount < 2) {
-                        kotlinx.coroutines.delay(500L * (retryCount + 1))
-                        loadEpisodes(source, anime, retryCount + 1)
-                    } else {
-                        _state.update { it.copy(episodeState = EpisodeState.Error(e.message ?: "Failed to load episodes")) }
+                    return@launch
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    val code = (e as? eu.kanade.tachiyomi.network.HttpException)?.code
+                    val message = when (code) {
+                        403 -> "${source.name} denied the episode request (403). Choose another extension."
+                        429 -> "${source.name} is rate limiting requests (429). Try later or switch extensions."
+                        else -> null
                     }
+                    if (message != null || attempt == 2) {
+                        _state.update { it.copy(episodeState = EpisodeState.Error(message ?: e.message ?: "Failed to load episodes")) }
+                        return@launch
+                    }
+                    kotlinx.coroutines.delay(500L * (attempt + 1))
+                } catch (_: LinkageError) {
+                    _state.update { it.copy(episodeState = EpisodeState.Error("Update ${source.name} or choose another extension.")) }
+                    return@launch
                 }
+            }
         }
     }
 
@@ -731,22 +719,34 @@ class PlayerTabViewModel(
         return withContext(Dispatchers.IO) { source.getVideoList(episode) }
     }
 
+    private var streamJob: Job? = null
+
     fun selectEpisode(episode: SEpisode) {
+        streamJob?.cancel()
         val source = _state.value.selectedSource ?: return
         _state.update { it.copy(selectedEpisode = episode, streamState = StreamState.Loading) }
         loadSkipTimes(episode.episode_number)
-        viewModelScope.launch {
-            runCatching { withContext(Dispatchers.IO) { source.getVideoList(episode) } }
-                .onSuccess { videos ->
-                    _state.update { it.copy(streamState = StreamState.Ready(videos)) }
-                }
-                .onFailure { e ->
-                    _state.update { it.copy(streamState = StreamState.Error(e.message ?: "Stream-Fehler")) }
-                }
+        streamJob = viewModelScope.launch {
+            val result = try {
+                StreamState.Ready(withContext(Dispatchers.IO) { source.getVideoList(episode) })
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                StreamState.Error("Couldn’t load servers. Retry or choose another extension.")
+            } catch (_: LinkageError) {
+                StreamState.Error("Incompatible extension. Update it or choose another.")
+            }
+            _state.update {
+                if (it.selectedSource === source && it.selectedEpisode == episode) it.copy(streamState = result)
+                else it
+            }
         }
     }
 
-    fun clearStreams() = _state.update { it.copy(streamState = StreamState.Idle) }
+    fun clearStreams() {
+        streamJob?.cancel()
+        _state.update { it.copy(streamState = StreamState.Idle) }
+    }
 
     class Factory(
         private val app:         Application,
