@@ -257,13 +257,8 @@ jobs:
                 \"description\": $DESCRIPTION_JSON,
                 \"fields\": [
                   {
-                    \"name\": \"📦 arm64-v8a\",
-                    \"value\": \"Nvidia Shield TV (2015), Shield TV Pro (2015–2019)\n[Download](https://github.com/${{ github.repository }}/releases/download/${{ env.current_tag }}/NyanTV-Android-arm64-v8a.apk)\",
-                    \"inline\": true
-                  },
-                  {
-                    \"name\": \"📦 armeabi-v7a\",
-                    \"value\": \"Fire TV, Chromecast, Google TV Streamer, Onn, TiVo, Shield TV Tube (2019)\n[Download](https://github.com/${{ github.repository }}/releases/download/${{ env.current_tag }}/NyanTV-Android-armeabi-v7a.apk)\",
+                    \"name\": \"📦 NyanTV for Android TV\",
+                    \"value\": \"[Download](https://github.com/${{ github.repository }}/releases/download/${{ env.current_tag }}/NyanTV.apk)\",
                     \"inline\": true
                   }
                 ],

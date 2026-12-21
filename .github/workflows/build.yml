@@ -15,12 +15,6 @@ jobs:
   build-android:
     runs-on: ubuntu-latest
     if: startsWith(github.ref, 'refs/tags/v')
-    strategy:
-      matrix:
-        include:
-          - label: arm64-v8a
-          - label: armeabi-v7a
-
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -39,7 +33,6 @@ jobs:
           ORG_GRADLE_PROJECT_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           ORG_GRADLE_PROJECT_PAIR_BASE_URL: ${{ vars.PAIR_BASE_URL }}
           ORG_GRADLE_PROJECT_MAL_CLIENT_ID: ${{ secrets.MAL_CLIENT_ID }}
-          ORG_GRADLE_PROJECT_ABI_FILTER: ${{ matrix.label }}
         run: |
           set -euo pipefail
           : "${ORG_GRADLE_PROJECT_PAIR_BASE_URL:?Missing PAIR_BASE_URL}"
@@ -55,18 +48,21 @@ jobs:
           "$tools/apksigner" verify --print-certs "$apk"
           "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
           grep -F "versionName='${GITHUB_REF_NAME#v}'" "$RUNNER_TEMP/badging.txt"
-          grep -F "native-code: '$ORG_GRADLE_PROJECT_ABI_FILTER'" "$RUNNER_TEMP/badging.txt"
+          unzip -Z1 "$apk" > "$RUNNER_TEMP/entries.txt"
+          for abi in arm64-v8a armeabi-v7a; do
+            grep '^native-code:' "$RUNNER_TEMP/badging.txt" | grep -F "'$abi'"
+            for lib in libmpv.so libplayer.so libavcodec.so; do
+              grep -Fx "lib/$abi/$lib" "$RUNNER_TEMP/entries.txt"
+            done
+          done
+          mv "$apk" NyanTV.apk
 
-      - name: Rename APK
-        run: |
-          cd app/build/outputs/apk/release
-          mv app-release.apk NyanTV-Android-${{ matrix.label }}.apk
-
-      - name: Upload APK Artifact
+      - name: Upload universal APK
         uses: actions/upload-artifact@v4
         with:
-          name: NyanTV-Android-${{ matrix.label }}
-          path: app/build/outputs/apk/release/NyanTV-Android-${{ matrix.label }}.apk
+          name: NyanTV
+          path: NyanTV.apk
+          if-no-files-found: error
           retention-days: 1
 
   release:
@@ -76,23 +72,17 @@ jobs:
       contents: write
 
     steps:
-      - name: Download arm64-v8a APK
+      - name: Download universal APK
         uses: actions/download-artifact@v4
         with:
-          name: NyanTV-Android-arm64-v8a
+          name: NyanTV
           path: apks/
 
-      - name: Download armeabi-v7a APK
-        uses: actions/download-artifact@v4
-        with:
-          name: NyanTV-Android-armeabi-v7a
-          path: apks/
-
-      - name: Publish both signed APKs
+      - name: Publish signed universal APK
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" apks/*.apk --repo "$GITHUB_REPOSITORY" \
+          gh release create "$GITHUB_REF_NAME" apks/NyanTV.apk --repo "$GITHUB_REPOSITORY" \
             --verify-tag --title "NyanTV $GITHUB_REF_NAME" --generate-notes --notes-file - <<'NOTES'
           ## Highlights
 
@@ -100,7 +90,7 @@ jobs:
 
           ## Installation
 
-          Choose `arm64-v8a` for 64-bit Android TV or `armeabi-v7a` for 32-bit Android TV. Check the Android OS architecture, since some 64-bit devices run a 32-bit OS.
+          Download `NyanTV.apk` for both 32-bit and 64-bit ARM Android TV devices. Android automatically selects the right libraries.
 
           Version 2.0.0 introduces a new signing key. If Android rejects an update from a differently signed build, sync your watch lists and save local settings before uninstalling. Uninstalling clears local app data.
           NOTES

@@ -5,7 +5,9 @@
 
 # NyanTV v2 for Android TV
 
-[Download NyanTV 2.0.0](https://github.com/Huythvu/NyanTV/releases/tag/v2.0.0) · [Version history](CHANGELOG.md)
+[Download NyanTV.apk](https://github.com/Huythvu/NyanTV/releases/latest/download/NyanTV.apk) · [Version history](CHANGELOG.md)
+
+One APK supports both 32-bit and 64-bit ARM Android TV devices.
 
 - Browse Home, Search and Library with the TV remote. Resume an episode from Continue watching.
 - Pair AniList and MyAnimeList from your phone. Choose the watched threshold and whether to sync both accounts in Tracking settings.

@@ -36,10 +36,6 @@ android {
         buildConfigField("String", "ANIMEPAHE_FIREBASE_API_KEY", "\"${secret("ANIMEPAHE_FIREBASE_API_KEY").ifBlank { "AIzaSyAI7cZ9FRoMfuFF0lR6dd7JPdsM4sS9kI4" }}\"")
         buildConfigField("String", "ANIMEPAHE_FIREBASE_PROJECT", "\"${secret("ANIMEPAHE_FIREBASE_PROJECT").ifBlank { "animepahe-watchlist" }}\"")
 
-        val abiFilter = secret("ABI_FILTER").ifBlank { null }
-        if (abiFilter != null) {
-            ndk { abiFilters += abiFilter }
-        }
     }
 
     signingConfigs {
@@ -53,6 +49,8 @@ android {
 
     buildTypes {
         release {
+            // Ship both ARM variants together. Keep x86 support for debug emulators.
+            ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
             signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = true
             proguardFiles(
