@@ -1,8 +1,8 @@
 package com.nyantv.data
 
 import android.content.Context
-import java.security.SecureRandom
-import android.util.Base64
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import com.nyantv.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -13,13 +13,11 @@ import kotlinx.serialization.json.*
 import okhttp3.*
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
-import androidx.core.content.edit
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
 private const val MAL_API  = "https://api.myanimelist.net/v2"
-private const val MAL_AUTH = "https://myanimelist.net/v1/oauth2"
 private const val MAL_PREFS = "mal_prefs"
 
 class MalService(context: Context) : MediaService {
@@ -33,8 +31,9 @@ class MalService(context: Context) : MediaService {
     private val appPrefs = context.getSharedPreferences("nyantv_prefs", Context.MODE_PRIVATE)
     private fun preferEnglishTitles() = appPrefs.getBoolean("mal_english_titles", false)
 
-    private var accessToken:  String? = prefs.getString("access_token",  null)
-    private var refreshToken: String? = prefs.getString("refresh_token", null)
+    private val sessions = TrackerSessionStore(prefs, "mal", "access_token")
+    @Volatile private var session = sessions.read()
+    private val accessToken get() = session?.access
 
     private val _isLoggedIn      = MutableStateFlow(accessToken != null)
     private val _profile         = MutableStateFlow<Profile?>(null)
@@ -64,102 +63,48 @@ class MalService(context: Context) : MediaService {
 
     // ── Auth ───────────────────────────────────────────────────────────────────
 
-    override fun authUrl(): String {
-        val clientId = BuildConfig.MAL_CLIENT_ID
+    private val refreshLock = Mutex()
+    private val pairing = PairingClient()
 
-        val bytes = ByteArray(96).also { SecureRandom().nextBytes(it) }
-        val verifier = Base64.encodeToString(bytes, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
-
-        prefs.edit { putString("code_verifier", verifier) }
-
-        // Send redirect_uri explicitly: once a second redirect URL (the pairing relay) is registered
-        // on the MAL app, MAL can no longer assume which one to use, so the request must name it.
-        return "$MAL_AUTH/authorize" +
-                "?response_type=code" +
-                "&client_id=$clientId" +
-                "&redirect_uri=${enc(BuildConfig.REDIRECT_URI)}" +
-                "&code_challenge=$verifier" +
-                "&code_challenge_method=plain"
+    suspend fun applyPairedTokens(tokens: PairTokens): Boolean = withContext(Dispatchers.IO) {
+        val request = Request.Builder().url("$MAL_API/users/@me?fields=name")
+            .header("Authorization", "Bearer ${tokens.access}").build()
+        val valid = http.newCall(request).execute().use {
+            it.isSuccessful && json.parseToJsonElement(it.body.string()).jsonObject["id"]?.jsonPrimitive?.longOrNull != null
+        }
+        if (!valid) return@withContext false
+        refreshLock.withLock {
+            saveTokens(tokens.access, tokens.refresh)
+            _profile.value = null
+            _animeList.value = emptyList()
+        }
+        autoLogin()
+        true
     }
 
-    suspend fun handleAuthCallback(code: String) = withContext(Dispatchers.IO) {
-        val verifier = prefs.getString("code_verifier", null)
-        android.util.Log.d("MalService", "handleAuthCallback: code=$code, verifier=${verifier?.take(10)}...")
-        if (verifier == null) {
-            android.util.Log.e("MalService", "code_verifier is null!")
-            return@withContext
-        }
-
-        val body = "grant_type=authorization_code" +
-                "&client_id=${BuildConfig.MAL_CLIENT_ID}" +
-                "&client_secret=${BuildConfig.MAL_CLIENT_SECRET}" +
-                "&code=$code" +
-                "&code_verifier=$verifier" +
-                "&redirect_uri=${enc(BuildConfig.REDIRECT_URI)}"
-
-        val tokens = postForm("$MAL_AUTH/token", body) ?: return@withContext
-
-        prefs.edit { remove("code_verifier") }
-
-        saveTokens(
-            tokens["access_token"]!!.jsonPrimitive.content,
-            tokens["refresh_token"]?.jsonPrimitive?.contentOrNull
-        )
-        fetchUserProfile()
-        refreshUserLists()
-    }
-
-    /**
-     * Finish a QR/phone-paired MAL login. The relay handed back the auth [code], the [redirectUri]
-     * it was issued for, and the PKCE [verifier] it minted; we exchange them for a token on-device,
-     * so the MAL client secret (from local.properties) never has to touch the relay.
-     */
-    suspend fun exchangePairedCode(code: String, verifier: String, redirectUri: String): Boolean =
-        withContext(Dispatchers.IO) {
-            val body = "grant_type=authorization_code" +
-                    "&client_id=${BuildConfig.MAL_CLIENT_ID}" +
-                    "&client_secret=${BuildConfig.MAL_CLIENT_SECRET}" +
-                    "&code=$code" +
-                    "&code_verifier=$verifier" +
-                    "&redirect_uri=${enc(redirectUri)}"
-            val tokens = postForm("$MAL_AUTH/token", body) ?: return@withContext false
-            val access = tokens["access_token"]?.jsonPrimitive?.contentOrNull ?: return@withContext false
-            saveTokens(access, tokens["refresh_token"]?.jsonPrimitive?.contentOrNull)
-            fetchUserProfile()
-            refreshUserLists()
-            true
-        }
-
-    private suspend fun refreshAccessToken() = withContext(Dispatchers.IO) {
-        val rt = refreshToken ?: return@withContext
-        val body = "grant_type=refresh_token" +
-                "&client_id=${BuildConfig.MAL_CLIENT_ID}" +
-                "&client_secret=${BuildConfig.MAL_CLIENT_SECRET}" +
-                "&refresh_token=$rt"
-        val tokens = postForm("$MAL_AUTH/token", body) ?: return@withContext
-        saveTokens(
-            tokens["access_token"]!!.jsonPrimitive.content,
-            tokens["refresh_token"]?.jsonPrimitive?.contentOrNull ?: rt
-        )
+    private suspend fun refreshAccessToken(rejected: String?): Boolean = refreshLock.withLock {
+        if (accessToken != rejected) return@withLock accessToken != null
+        val rt = session?.refresh ?: return@withLock false
+        // Never send a pre-existing account credential to a different relay.
+        if (pairing.origin == null || pairing.origin != session?.origin) return@withLock false
+        val next = pairing.refreshMal(rt)
+        saveTokens(next.access, next.refresh ?: rt)
+        true
     }
 
     private fun saveTokens(access: String, refresh: String?) {
-        accessToken  = access
-        refreshToken = refresh
-        prefs.edit {
-            putString("access_token", access)
-                .apply { refresh?.let { putString("refresh_token", it) } }
-        }
+        val next = TrackerSessionStore.Session(access, refresh, pairing.origin)
+        sessions.save(next)
+        session = next
         _isLoggedIn.value = true
     }
 
-    override suspend fun logout() {
-        accessToken  = null
-        refreshToken = null
-        prefs.edit { remove("access_token").remove("refresh_token") }
+    override suspend fun logout() = refreshLock.withLock {
+        sessions.clear()
+        session = null
         _isLoggedIn.value = false
-        _profile.value    = null
-        _animeList.value  = emptyList()
+        _profile.value = null
+        _animeList.value = emptyList()
     }
 
     override suspend fun autoLogin() {
@@ -311,7 +256,6 @@ class MalService(context: Context) : MediaService {
                 totalEpisodes  = node["num_episodes"]?.jsonPrimitive?.intOrNull,
                 score          = status["score"]?.jsonPrimitive?.floatOrNull,
                 averageScore   = node["mean"]?.jsonPrimitive?.floatOrNull?.times(10)?.toInt(),
-                isMovie        = null,
                 status         = node["status"]?.jsonPrimitive?.contentOrNull.normalizeStatus(),
             )
         } ?: emptyList()
@@ -319,6 +263,16 @@ class MalService(context: Context) : MediaService {
 
     override fun setCurrentMedia(id: String) {
         _currentMedia.value = _animeList.value.firstOrNull { it.id == id }
+    }
+
+    override suspend fun playbackProgress(id: String): PlaybackProgress {
+        checkNotNull(accessToken)
+        val media = checkNotNull(get("$MAL_API/anime/$id?fields=num_episodes,my_list_status"))
+        val entry = media["my_list_status"]
+        return PlaybackProgress(
+            if (entry == null || entry is JsonNull) 0 else entry.jsonObject.getValue("num_episodes_watched").jsonPrimitive.int,
+            media["num_episodes"]?.jsonPrimitive?.intOrNull
+        )
     }
 
     override suspend fun updateEntry(id: String, status: String?, progress: Int?, score: Float?) =
@@ -341,56 +295,38 @@ class MalService(context: Context) : MediaService {
 
     // ── HTTP helpers ───────────────────────────────────────────────────────────
 
-    private fun enc(s: String): String = java.net.URLEncoder.encode(s, "UTF-8")
-
-    private suspend fun get(url: String, retryOnUnauth: Boolean = true): JsonObject? =
-        withContext(Dispatchers.IO) {
-            val resp = http.newCall(
-                Request.Builder().url(url)
-                    .apply {
-                        if (accessToken != null) header("Authorization", "Bearer $accessToken")
-                        else header("X-MAL-CLIENT-ID", BuildConfig.MAL_CLIENT_ID)
-                    }.build()
-            ).execute()
-
-            if (resp.code == 401 && retryOnUnauth) {
-                refreshAccessToken()
-                return@withContext get(url, retryOnUnauth = false)
-            }
-            if (!resp.isSuccessful) {
-                android.util.Log.e("MalService", "GET $url failed: ${resp.code}")
-                return@withContext null
-            }
-            runCatching { json.parseToJsonElement(resp.body.string()).jsonObject }.getOrNull()
+    private suspend fun execute(request: Request): Response {
+        val original = accessToken
+        fun send(token: String?): Response {
+            val builder = request.newBuilder()
+            if (token != null) builder.header("Authorization", "Bearer $token")
+            else builder.header("X-MAL-CLIENT-ID", BuildConfig.MAL_CLIENT_ID)
+            return http.newCall(builder.build()).execute()
         }
-
-    private suspend fun postForm(url: String, body: String): JsonObject? = withContext(Dispatchers.IO) {
-        val req = Request.Builder().url(url)
-            .post(body.toRequestBody("application/x-www-form-urlencoded".toMediaType()))
-            .build()
-        val resp = http.newCall(req).execute()
-        if (!resp.isSuccessful) {
-            val errorBody = resp.body.string()
-            android.util.Log.e("MalService", "postForm $url failed: ${resp.code} – $errorBody")
-            return@withContext null
-        }
-        json.parseToJsonElement(resp.body.string()).jsonObject
+        val response = send(original)
+        if (response.code != 401 || original == null) return response
+        response.close()
+        if (!refreshAccessToken(original)) throw java.io.IOException("MyAnimeList sign-in expired")
+        return send(accessToken)
     }
 
-    private suspend fun putForm(url: String, body: String) = withContext(Dispatchers.IO) {
-        val req = Request.Builder().url(url)
-            .put(body.toRequestBody("application/x-www-form-urlencoded".toMediaType()))
-            .header("Authorization", "Bearer $accessToken")
-            .build()
-        http.newCall(req).execute()
+    private suspend fun get(url: String): JsonObject? = withContext(Dispatchers.IO) {
+        execute(Request.Builder().url(url).build()).use { response ->
+            if (!response.isSuccessful) null
+            else runCatching { json.parseToJsonElement(response.body.string()).jsonObject }.getOrNull()
+        }
     }
 
-    private suspend fun delete(url: String) = withContext(Dispatchers.IO) {
-        val req = Request.Builder().url(url)
-            .delete()
-            .header("Authorization", "Bearer $accessToken")
-            .build()
-        http.newCall(req).execute()
+    private suspend fun putForm(url: String, body: String) {
+        val request = Request.Builder().url(url)
+            .put(body.toRequestBody("application/x-www-form-urlencoded".toMediaType())).build()
+        execute(request).use { check(it.isSuccessful) { "MyAnimeList update failed (${it.code})" } }
+    }
+
+    private suspend fun delete(url: String) {
+        execute(Request.Builder().url(url).delete().build()).use {
+            check(it.isSuccessful) { "MyAnimeList delete failed (${it.code})" }
+        }
     }
 
     // ── Status mapping ─────────────────────────────────────────────────────────

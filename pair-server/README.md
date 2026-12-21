@@ -1,3 +1,5 @@
+> Legacy V1 relay. For the Android V2 app, use the [Cloudflare Worker](../pair-worker/README.md).
+
 # NyanTV Pairing Relay
 
 A tiny stateless-ish relay that gives NyanTV a **TV-friendly OAuth device-pairing login**:

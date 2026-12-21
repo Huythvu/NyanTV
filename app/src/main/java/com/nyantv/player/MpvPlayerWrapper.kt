@@ -58,6 +58,10 @@ class MpvPlayerWrapper(private val context: Context) {
 
         override fun eventProperty(property: String, value: Boolean) {
             when (property) {
+                // keep-open pauses at EOF, often just before the last duration tick.
+                "eof-reached" -> if (value && startedPlayback && durationMs > 0L) {
+                    listener?.onPositionChanged(durationMs, durationMs)
+                }
                 "pause"            -> listener?.onPlayWhenReadyChanged(!value)
                 "paused-for-cache" -> listener?.onStateChanged(if (value) 2 else 3)
             }
@@ -105,6 +109,7 @@ class MpvPlayerWrapper(private val context: Context) {
             observeProperty("time-pos",                   MPVLib.MpvFormat.MPV_FORMAT_DOUBLE)
             observeProperty("duration",                   MPVLib.MpvFormat.MPV_FORMAT_DOUBLE)
             observeProperty("demuxer-cache-time",         MPVLib.MpvFormat.MPV_FORMAT_DOUBLE)
+            observeProperty("eof-reached", MPVLib.MpvFormat.MPV_FORMAT_FLAG)
             observeProperty("pause",                      MPVLib.MpvFormat.MPV_FORMAT_FLAG)
             observeProperty("paused-for-cache",           MPVLib.MpvFormat.MPV_FORMAT_FLAG)
         }

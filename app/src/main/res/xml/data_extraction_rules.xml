@@ -1,0 +1,12 @@
+<data-extraction-rules>
+  <cloud-backup>
+    <exclude domain="sharedpref" path="anilist_prefs.xml" />
+    <exclude domain="sharedpref" path="mal_prefs.xml" />
+    <exclude domain="sharedpref" path="simkl_prefs.xml" />
+  </cloud-backup>
+  <device-transfer>
+    <exclude domain="sharedpref" path="anilist_prefs.xml" />
+    <exclude domain="sharedpref" path="mal_prefs.xml" />
+    <exclude domain="sharedpref" path="simkl_prefs.xml" />
+  </device-transfer>
+</data-extraction-rules>

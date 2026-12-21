@@ -1,6 +1,10 @@
 package com.nyantv.ui.theme
 
 import androidx.compose.material3.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.LocalIndication
@@ -223,12 +227,37 @@ fun NyanTVTheme(
     activeTheme: ActiveTheme = ActiveTheme.BuiltIn(AppTheme.SAKURA),
     content: @Composable () -> Unit
 ) {
-    val colorScheme = activeTheme.colorScheme()
-    MaterialTheme(colorScheme = colorScheme, typography = Typography()) {
+    val palette = activeTheme.colorScheme()
+    val colorScheme = remember(palette) {
+        palette.copy(
+            surfaceContainerLow = lerp(palette.background, palette.surface, 0.7f),
+            surfaceContainerHigh = lerp(palette.surfaceContainer, palette.onSurface, 0.06f),
+            surfaceContainerHighest = lerp(palette.surfaceContainer, palette.onSurface, 0.1f),
+            surfaceVariant = palette.surfaceContainer,
+            onSurfaceVariant = lerp(palette.surface, palette.onSurface, 0.8f),
+            outlineVariant = lerp(palette.surface, palette.onSurface, 0.2f),
+        )
+    }
+    val type = remember {
+        val base = Typography()
+        Typography(
+            headlineMedium = base.headlineMedium.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp),
+            titleLarge = base.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+            titleMedium = base.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+            bodySmall = base.bodySmall.copy(fontSize = 13.sp, lineHeight = 18.sp),
+            labelSmall = base.labelSmall.copy(fontSize = 12.sp, letterSpacing = 0.sp),
+        )
+    }
+    MaterialTheme(colorScheme = colorScheme, typography = type, shapes = Shapes(
+        small = RoundedCornerShape(8.dp),
+        medium = RoundedCornerShape(10.dp),
+        large = RoundedCornerShape(14.dp),
+        extraLarge = RoundedCornerShape(18.dp),
+    )) {
         val indication = remember(colorScheme.primary) {
             FocusIndication(colorScheme.primary, cornerRadiusDp = 10.dp)
         }
-        CompositionLocalProvider(LocalIndication provides indication) {
+        CompositionLocalProvider(LocalIndication provides indication, LocalContentColor provides colorScheme.onBackground) {
             content()
         }
     }

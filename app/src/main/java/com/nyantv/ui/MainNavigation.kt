@@ -4,6 +4,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -62,18 +63,13 @@ import kotlinx.coroutines.launch
 
 sealed class Screen(val route: String, val label: String, val icon: ImageVector) {
     object Home     : Screen("home",     "Home",     Icons.Filled.Home)
-    object Anime    : Screen("anime",    "Anime",    Icons.Filled.Movie)
+    object Anime    : Screen("anime",    "Browse",   Icons.Filled.Search)
     object Schedule : Screen("schedule", "Schedule", Icons.Filled.CalendarMonth)
     object Library  : Screen("library",  "Library",  Icons.Filled.VideoLibrary)
     object Settings : Screen("settings", "Settings", Icons.Filled.Settings)
 }
 
-fun Screen.displayLabel(serviceType: ServiceType) = when {
-    this is Screen.Anime && serviceType == ServiceType.SIMKL -> "Cinema"
-    else -> label
-}
-
-private val navItems = listOf(Screen.Home, Screen.Anime, Screen.Schedule, Screen.Library, Screen.Settings)
+private val navItems = listOf(Screen.Home, Screen.Anime, Screen.Library, Screen.Settings)
 
 
 // ─── Root composable ───────────────────────────────────────────────────────────
@@ -109,12 +105,7 @@ fun MainNavigation(
     LaunchedEffect(deepLink) {
         val (linkServiceKey, mediaId, _) = deepLink ?: return@LaunchedEffect
 
-        val currentServiceKey = when (vm.serviceType.value) {
-            ServiceType.ANILIST, ServiceType.MAL -> "anilist_mal"
-            ServiceType.SIMKL                    -> "simkl"
-        }
-
-        if (linkServiceKey != currentServiceKey) {
+        if (linkServiceKey != "anilist_mal") {
             onDeepLinkConsumed()
             return@LaunchedEffect
         }
@@ -158,11 +149,9 @@ fun MainNavigation(
                     vm              = vm,
                     sidebarFocusReq = sidebarFocusReq,
                     onLogin         = {
-                        // QR/phone pairing for both trackers; Simkl still uses the in-app browser.
                         when (vm.serviceType.value) {
                             ServiceType.ANILIST -> navController.navigate("pair/anilist")
                             ServiceType.MAL     -> navController.navigate("pair/mal")
-                            else                -> vm.login()
                         }
                     },
                     onStats         = { navController.navigate("settings/stats") },
@@ -187,12 +176,12 @@ fun MainNavigation(
                             Modifier.focusProperties { onEnter = { cancelFocusChange() } }
                         else Modifier
                     ),
-                enterTransition    = { fadeIn(tween(450)) },
-                exitTransition     = { fadeOut(tween(450)) },
-                popEnterTransition = { fadeIn(tween(450)) },
-                popExitTransition  = { fadeOut(tween(450)) }
+                enterTransition    = { fadeIn(tween(180)) },
+                exitTransition     = { fadeOut(tween(180)) },
+                popEnterTransition = { fadeIn(tween(180)) },
+                popExitTransition  = { fadeOut(tween(180)) }
             ) {
-                composable(Screen.Home.route)       { HomeScreen(vm, navController) { openDetail(it) } }
+                composable(Screen.Home.route)       { HomeScreen(vm, navController, detailOpen) { openDetail(it) } }
                 composable(Screen.Anime.route) {
                     val browseService by vm.serviceType.collectAsStateWithLifecycle()
                     if (browseService == ServiceType.ANILIST) {
@@ -314,21 +303,22 @@ private fun Sidebar(
 
     val focusOwnerRoute = when (currentRoute) {
         "search" -> Screen.Anime.route
-        else     -> currentRoute
+        "schedule" -> Screen.Anime.route
+        else     -> currentRoute?.substringBefore("/")
     }
 
     Column(
         modifier = Modifier
-            .width(80.dp)
+            .width(74.dp)
             .fillMaxHeight()
             .background(MaterialTheme.colorScheme.surface)
-            .padding(vertical = 24.dp),
+            .padding(vertical = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Box(
             modifier = Modifier
-                .size(48.dp)
+                .size(38.dp)
                 .clip(CircleShape)
                 .focusBorder(CircleShape)
                 .background(MaterialTheme.colorScheme.surfaceContainer)
@@ -367,13 +357,14 @@ private fun Sidebar(
             )
         }
 
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.weight(1f))
 
         items.forEach { screen ->
+            if (screen == Screen.Settings) Spacer(Modifier.weight(1f))
             SidebarItem(
                 icon           = screen.icon,
-                label          = screen.displayLabel(serviceType),
-                selected       = currentRoute == screen.route,
+                label          = screen.label,
+                selected       = focusOwnerRoute == screen.route,
                 focusRequester = if (screen.route == focusOwnerRoute) sidebarFocusReq else null,
                 onClick        = { onNavigate(screen) }
             )
@@ -470,22 +461,17 @@ private fun SidebarItem(
     onClick:        () -> Unit
 ) {
     val primary           = MaterialTheme.colorScheme.primary
-    val sidebarIndication = remember(primary) { FocusIndication(primary, cornerRadiusDp = 12.dp) }
     val interactionSource = remember { MutableInteractionSource() }
-    val isPressed        by interactionSource.collectIsPressedAsState()
-    var keepHighlight    by remember { mutableStateOf(false) }
-
-    LaunchedEffect(isPressed) {
-        if (isPressed) keepHighlight = true
-        else { delay(150); keepHighlight = false }
+    val focused by interactionSource.collectIsFocusedAsState()
+    val color = when {
+        focused -> MaterialTheme.colorScheme.background
+        selected -> primary
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
-
-    val color = if (selected) MaterialTheme.colorScheme.primary
-    else          MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
-
     val bgColor = when {
-        isPressed || keepHighlight || selected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
-        else                                   -> MaterialTheme.colorScheme.surface
+        focused -> MaterialTheme.colorScheme.onBackground
+        selected -> primary.copy(alpha = 0.14f)
+        else -> MaterialTheme.colorScheme.surface
     }
 
     Column(
@@ -496,14 +482,14 @@ private fun SidebarItem(
             .then(focusRequester?.let { Modifier.focusRequester(it) } ?: Modifier)
             .clickable(
                 interactionSource = interactionSource,
-                indication        = sidebarIndication,
+                indication        = null,
                 onClick           = onClick
             )
             .padding(vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Icon(icon, contentDescription = label, tint = color, modifier = Modifier.size(22.dp))
-        Text(label, style = MaterialTheme.typography.labelSmall, color = color)
+        Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(22.dp))
+        Text(label, style = MaterialTheme.typography.labelSmall, color = color, maxLines = 1)
     }
 }

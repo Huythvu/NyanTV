@@ -40,7 +40,7 @@ enum class AiringState(val key: String, val label: String, val icon: ImageVector
     HIATUS   ("hiatus",    "Hiatus",           Icons.Filled.PauseCircle,       Color(0xFF9E9E9E)),
 }
 
-/** Maps a service's status string (AniList / MAL / Simkl vocabularies) to an [AiringState]. */
+/** Maps a service's status string (AniList / MAL vocabularies) to an [AiringState]. */
 fun airingStateOf(status: String?): AiringState? {
     val s = status?.uppercase() ?: return null
     return when {
@@ -79,7 +79,7 @@ fun MediaCard(
         modifier = modifier
             .width(width)
             .aspectRatio(2f / 3f)
-            .clip(RoundedCornerShape(10.dp))
+            .clip(MaterialTheme.shapes.medium)
             .background(MaterialTheme.colorScheme.surfaceContainer)
             .clickable(onClick = onClick)
     ) {
@@ -93,10 +93,10 @@ fun MediaCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .fillMaxHeight(0.45f)
+                .fillMaxHeight(0.56f)
                 .align(Alignment.BottomCenter)
                 .background(
-                    Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f)))
+                    Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.94f)))
                 )
         )
 
@@ -148,7 +148,7 @@ fun MediaCard(
             color    = Color.White,
             modifier = Modifier
                 .align(Alignment.BottomStart)
-                .padding(horizontal = 6.dp, vertical = 6.dp)
+                .padding(8.dp)
         )
 
         // ── Airing-status badge (top-left) ────────────────────────────────
@@ -186,8 +186,10 @@ fun TrackedCard(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .clip(MaterialTheme.shapes.medium)
+            .background(MaterialTheme.colorScheme.surface)
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -195,7 +197,7 @@ fun TrackedCard(
         Box(
             modifier = Modifier
                 .size(60.dp, 85.dp)
-                .clip(RoundedCornerShape(8.dp))
+                .clip(MaterialTheme.shapes.small)
                 .background(MaterialTheme.colorScheme.surfaceContainer)
         ) {
             AsyncImage(

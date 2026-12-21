@@ -43,34 +43,28 @@ fun AccountsScreen(vm: AppViewModel, navController: NavController) {
     ) {
         SubScreenHeader(title = "Accounts & Services", navController = navController)
 
-        // AniList and MAL both log in via phone/PC QR pairing (TV-friendly); Simkl uses the in-app
-        // WebView. [fresh] forces a signed-out WebView login so a different account can be used.
-        fun beginLogin(fresh: Boolean) {
+        fun beginLogin() {
             when (service) {
                 ServiceType.ANILIST -> navController.navigate("pair/anilist")
                 ServiceType.MAL     -> navController.navigate("pair/mal")
-                // Original MAL on-screen-browser login — HIDDEN during the QR beta. Kept as a
-                // fallback in case QR proves unstable. TODO: remove once MAL QR is confirmed stable:
-                //   if (fresh) vm.loginWithDifferentAccount() else vm.login()
-                else                -> if (fresh) vm.loginWithDifferentAccount() else vm.login()  // Simkl
             }
         }
 
         // ── Account ────────────────────────────────────────────────────────────
         SectionCard(title = "Account") {
-            if (loggedIn && profile != null) {
+            if (loggedIn) {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment     = Alignment.CenterVertically,
                     modifier              = Modifier.padding(12.dp)
                 ) {
                     AsyncImage(
-                        model              = profile!!.avatar,
+                        model              = profile?.avatar,
                         contentDescription = null,
                         modifier           = Modifier.size(56.dp).clip(CircleShape)
                     )
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(profile!!.name ?: "—", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text(profile?.name ?: "Profile unavailable", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         Text(service.label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                         profile?.animeCount?.let {
                             Text("$it anime · ${profile?.episodesWatched ?: "?"} eps watched",
@@ -80,7 +74,7 @@ fun AccountsScreen(vm: AppViewModel, navController: NavController) {
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         OutlinedButton(
-                            onClick  = { beginLogin(fresh = true) },
+                            onClick  = { beginLogin() },
                             modifier = Modifier.focusBorder(MaterialTheme.shapes.small)
                         ) { Text("Switch account") }
                         OutlinedButton(
@@ -99,36 +93,12 @@ fun AccountsScreen(vm: AppViewModel, navController: NavController) {
                     Text("Not logged in", modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
                     CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
                         Button(
-                            onClick  = { beginLogin(fresh = false) },
+                            onClick  = { beginLogin() },
                             modifier = Modifier.focusBorder(CircleShape)
                         ) {
                             Text("Login")
                         }
                     }
-                }
-            }
-        }
-
-        // ── Developer sign-in (debug builds only) ────────────────────────────────
-        // Moved here out of the profile menu. Instant AniList sign-in via the local.properties dev
-        // token — no QR, no Cloudflare — for development. Hidden entirely in release builds.
-        if (vm.devLoginAvailable) {
-            SectionCard(title = "Developer") {
-                Row(
-                    modifier              = Modifier.fillMaxWidth().padding(16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment     = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Dev sign-in (AniList)", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                        Text("Instant sign-in with the baked-in dev token. Debug builds only.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
-                    }
-                    OutlinedButton(
-                        onClick  = { vm.devSignInAnilist() },
-                        modifier = Modifier.focusBorder(MaterialTheme.shapes.small)
-                    ) { Text("Sign in") }
                 }
             }
         }
@@ -166,8 +136,8 @@ fun AccountsScreen(vm: AppViewModel, navController: NavController) {
                 verticalAlignment     = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Sync MyAnimeList with AniList", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                    Text("Automatically sync progress across both services", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
+                    Text("Mirror manual list edits", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                    Text("Copy edits and deletions between AniList and MyAnimeList. For watched episodes, see Tracking.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
                 }
                 CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
                     Switch(
@@ -293,10 +263,6 @@ fun AccountsScreen(vm: AppViewModel, navController: NavController) {
         val anilistOrder     by vm.anilistHomeOrder.collectAsStateWithLifecycle()
         val anilistLocalCont by vm.anilistShowLocalContinue.collectAsStateWithLifecycle()
         val malLocalCont     by vm.malShowLocalContinue.collectAsStateWithLifecycle()
-        val simklContMovies  by vm.simklShowContMovies.collectAsStateWithLifecycle()
-        val simklPlanMovies  by vm.simklShowPlanMovies.collectAsStateWithLifecycle()
-        val simklContSeries  by vm.simklShowContSeries.collectAsStateWithLifecycle()
-        val simklPlanSeries  by vm.simklShowPlanSeries.collectAsStateWithLifecycle()
 
         SectionCard(
             title = "Manage AniList Homescreen",
@@ -395,19 +361,6 @@ fun AccountsScreen(vm: AppViewModel, navController: NavController) {
                         canDown  = index < malOrder.size - 1,
                     )
                 }
-            }
-        ) {}
-
-        SectionCard(
-            title = "Manage Simkl Homescreen",
-            dialogContent = {
-                HomescreenToggleRow("Continue Watching (Movies)", simklContMovies) { vm.setSimklShowContMovies(it) }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.1f))
-                HomescreenToggleRow("Planned (Movies)", simklPlanMovies) { vm.setSimklShowPlanMovies(it) }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.1f))
-                HomescreenToggleRow("Continue Watching (Series)", simklContSeries) { vm.setSimklShowContSeries(it) }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.1f))
-                HomescreenToggleRow("Planned (Series)", simklPlanSeries) { vm.setSimklShowPlanSeries(it) }
             }
         ) {}
 

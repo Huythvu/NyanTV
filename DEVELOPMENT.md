@@ -42,7 +42,7 @@ For testing on a virtual device:
 
 ### 1. Clone the Repository
 ```bash
-git clone https://github.com/NyanTV/NyanTV.git
+git clone https://github.com/Huythvu/NyanTV.git
 cd NyanTV
 ```
 
@@ -51,63 +51,32 @@ cd NyanTV
 - Navigate to the cloned repository folder
 - Wait for Gradle sync to complete
 
-### 3. Configure API Keys
+### 3. Configure the Android build
 
-**Important:** Never commit real API keys! The `gradle.properties` file is public and must only contain build settings.
-
-Create a `local.properties` file in the project root. This file is already in `.gitignore` and will never be committed:
+For phone sign-in, follow the [V2 Worker guide](pair-worker/README.md). Google Secret Manager holds the AniList client secret for Cloud Run. Cloudflare holds the signing key and MyAnimeList credentials. The Android app uses the following settings in an untracked `local.properties` at the repository root.
 
 ```properties
-ANILIST_CLIENT_ID=your_anilist_id
-ANILIST_CLIENT_SECRET=your_anilist_secret
-MAL_CLIENT_ID=your_mal_id
-MAL_CLIENT_SECRET=your_mal_secret
-SIMKL_CLIENT_ID=your_simkl_id
-SIMKL_CLIENT_SECRET=your_simkl_secret
-TMDB_API_KEY=your_tmdb_api_key
-CALLBACK_SCHEME=nyantv://callback
+PAIR_BASE_URL=https://YOUR-HOST
+MAL_CLIENT_ID=your_public_mal_client_id
 ```
 
-For UI development without API access, you can use `0` as placeholder values. The app will show connection errors but the UI will be fully testable.
+Omit `PAIR_BASE_URL` for a local build without new sign-ins. Existing authenticated sessions can still call the tracker APIs while their access tokens remain valid. The old Vercel endpoint and developer token helper are incompatible with V2.
 
-#### Getting real API Keys
-- **AniList:** [Developer Portal](https://anilist.co/settings/developer) → Create Client → Redirect URL: `nyantv://callback`
-- **MyAnimeList:** [MAL API Registration](https://myanimelist.net/apiconfig)
-- **Simkl:** [Simkl Developer](https://simkl.com/settings/developer/)
-- **TMDB:** [TMDB API](https://developer.themoviedb.org/docs/getting-started)
 
-### 4. Build and Run
+### 4. Build and run
 
-**Local development** (uses `local.properties`):
-```bash
-./gradlew assembleDebug
-./gradlew installDebug
+```sh
+./gradlew :app:testDebugUnitTest :app:assembleDebug
+./gradlew :app:installDebug
 ```
 
-**With command-line flags** (overrides `local.properties`):
-```bash
-./gradlew assembleDebug \
-  -PANILIST_CLIENT_ID=12345 \
-  -PANILIST_CLIENT_SECRET=abc123 \
-  -PMAL_CLIENT_ID=67890 \
-  -PMAL_CLIENT_SECRET=def456 \
-  -PSIMKL_CLIENT_ID=11111 \
-  -PSIMKL_CLIENT_SECRET=ghi789
-```
+Use `gradlew.bat` on Windows. The build looks in `local.properties` first and then Gradle project properties. In GitHub Actions set the repository variable `PAIR_BASE_URL` and configure the public MAL client ID through the existing `MAL_CLIENT_ID` setting.
 
-Or just use Android Studio's Run button (green triangle).
+## Publishing a release
 
-### How Secrets Work
+Update the app version, increment the Android version code and add the matching entry to the in-app changelog. After merging, push a tag matching the version name, such as `v2.0.0`, on the tested main commit. The release workflow checks both ARM APKs before publishing them together. To retry a failed build, rerun the workflow on that tag.
 
-The `app/build.gradle.kts` reads secrets in this priority:
-1. **Command line `-P` flags** (highest priority)
-2. **`local.properties` file** (local development)
-3. **Fallback defaults** like `"0"` (allows compilation without keys)
-
-This means:
-- Local devs put keys in `local.properties`
-- CI/CD injects keys via `-P` flags from GitHub Secrets
-- Nobody ever commits real keys to the repository
+Signing uses the repository secrets `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD` and `KEY_ALIAS`. Keep a separate recoverable backup of the original keystore and its password outside the repository. Changing the signing key prevents in-place updates. Only run the signing workflow on trusted release tags.
 
 ## Project Structure
 

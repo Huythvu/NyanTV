@@ -187,40 +187,6 @@ fun ExtensionsScreen(
         item {
             SubScreenHeader(title = "Extensions", navController = navController)
         }
-        item {
-            RepoManagerSection(
-                repos        = repos,
-                onAddRepo    = { viewModel.addRepo(it) },
-                onDeleteRepo = { viewModel.deleteRepo(it) }
-            )
-        }
-
-        item {
-            val gPrefs = remember { context.getSharedPreferences("nyantv_prefs", Context.MODE_PRIVATE) }
-            var globalSearch by remember { mutableStateOf(gPrefs.getBoolean("global_search_extensions", false)) }
-            Column {
-                SectionHeader("Search")
-                Row(
-                    modifier              = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment     = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Search all extensions", style = MaterialTheme.typography.bodyMedium)
-                        Text(
-                            "Include results from every installed extension in the Search tab",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                        )
-                    }
-                    Switch(
-                        checked         = globalSearch,
-                        onCheckedChange = { globalSearch = it; gPrefs.edit { putBoolean("global_search_extensions", it) } },
-                    )
-                }
-            }
-        }
-
         if (ordered.isNotEmpty()) {
             item { SectionHeader("Installed") }
             if (ordered.size > 1) {
@@ -253,6 +219,40 @@ fun ExtensionsScreen(
                     onMoveDown  = { moveExtension(index, index + 1) },
                 )
             }
+        }
+
+        item {
+            val gPrefs = remember { context.getSharedPreferences("nyantv_prefs", Context.MODE_PRIVATE) }
+            var globalSearch by remember { mutableStateOf(gPrefs.getBoolean("global_search_extensions", false)) }
+            Column {
+                SectionHeader("Search")
+                Row(
+                    modifier              = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment     = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Search all extensions", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            "Include results from every installed extension in the Search tab",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                        )
+                    }
+                    Switch(
+                        checked         = globalSearch,
+                        onCheckedChange = { globalSearch = it; gPrefs.edit { putBoolean("global_search_extensions", it) } },
+                    )
+                }
+            }
+        }
+
+        item {
+            RepoManagerSection(
+                repos        = repos,
+                onAddRepo    = { viewModel.addRepo(it) },
+                onDeleteRepo = { viewModel.deleteRepo(it) }
+            )
         }
 
         item { SectionHeader("Available") }
@@ -551,40 +551,43 @@ private fun RepoManagerSection(
                 }
             }
 
-            Row(
-                modifier              = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment     = Alignment.CenterVertically
+            var adding by remember { mutableStateOf(false) }
+            TextButton(
+                onClick = { adding = true },
+                modifier = Modifier.fillMaxWidth().padding(8.dp),
             ) {
-                OutlinedTextField(
-                    value         = input,
-                    onValueChange = { input = it },
-                    placeholder   = { Text("https://.../index.min.json", style = MaterialTheme.typography.bodySmall) },
-                    singleLine    = true,
-                    modifier      = Modifier.weight(1f),
-                    textStyle     = MaterialTheme.typography.bodySmall,
-                )
-                CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
-                    IconButton(
-                        onClick  = {
-                            if (input.isNotBlank()) {
+                Icon(Icons.Filled.Add, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text("Add repository")
+            }
+            if (adding) {
+                AlertDialog(
+                    onDismissRequest = { adding = false },
+                    title = { Text("Add repository") },
+                    text = {
+                        OutlinedTextField(
+                            value = input,
+                            onValueChange = { input = it },
+                            label = { Text("Repository URL") },
+                            placeholder = { Text("https://.../index.min.json") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(
+                            enabled = input.isNotBlank(),
+                            onClick = {
                                 onAddRepo(input.trim())
                                 input = ""
-                            }
-                        },
-                        modifier = Modifier.focusBorder(CircleShape, inset = true),
-                        enabled  = input.isNotBlank()
-                    ) {
-                        Icon(
-                            Icons.Filled.Add,
-                            contentDescription = "Add repo",
-                            tint = if (input.isNotBlank()) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f)
-                        )
-                    }
-                }
+                                adding = false
+                            },
+                        ) { Text("Add") }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { adding = false }) { Text("Cancel") }
+                    },
+                )
             }
         }
     }

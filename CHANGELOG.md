@@ -1,3 +1,11 @@
+## NyanTV 2.0.0
+
+- Browse the redesigned Home and Library with your TV remote.
+- Pair AniList and MyAnimeList from your phone. Set the watched threshold and choose whether to update both accounts in Tracking settings.
+- Rewatch episodes without lowering progress on either list.
+- Choose a server or let the player try another stream if playback fails.
+- Simkl support has been removed.
+
 ### 🆕 Changelog
 ### 🔧 Bug Fixes & Improvements
 - [֍](https://github.com/NyanTV/NyanTV/commit/0cc9a76)  resolve detail screen scroll jank and login race condition

@@ -1,107 +1,51 @@
 package com.nyantv.ui.widgets
 
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.draw.clip
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.filled.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
+import coil.compose.AsyncImage
 import com.nyantv.data.Media
 import com.nyantv.data.ServiceType
 import com.nyantv.data.TrackedMedia
-import com.nyantv.ui.SectionRow
 import com.nyantv.ui.utils.focusBorder
 import com.nyantv.viewmodel.AppViewModel
+import kotlinx.coroutines.delay
 
-// "Seasonal Anime   ◀ Summer 2026 ▶" — D-pad onto an arrow and press to change season.
-@Composable
-private fun SeasonSwitcherHeader(label: String, onPrev: () -> Unit, onNext: () -> Unit) {
-    Row(
-        modifier              = Modifier.padding(horizontal = 16.dp),
-        verticalAlignment     = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Text(
-            text       = "Seasonal Anime",
-            style      = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-            color      = MaterialTheme.colorScheme.onBackground,
-        )
-        SeasonArrow(Icons.Filled.KeyboardArrowLeft, "Previous season", onPrev)
-        Text(
-            text  = label,
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.primary,
-        )
-        SeasonArrow(Icons.Filled.KeyboardArrowRight, "Next season", onNext)
-    }
-}
+private data class Shelf(val key: String, val title: String, val titles: List<Media>)
 
 @Composable
-private fun SeasonArrow(icon: ImageVector, description: String, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .size(32.dp)
-            .focusBorder(CircleShape)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication        = null,
-                onClick           = onClick,
-            ),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center,
-    ) {
-        Icon(
-            icon,
-            contentDescription = description,
-            modifier           = Modifier.size(22.dp),
-            tint               = MaterialTheme.colorScheme.onSurface,
-        )
-    }
-}
-
-@Composable
-fun HomeSections(vm: AppViewModel, navController: NavController, onDetailClick: (String) -> Unit) {
+fun HomeSections(vm: AppViewModel, navController: NavController, detailOpen: Boolean, onDetailClick: (String) -> Unit) {
     val service         by vm.serviceType.collectAsStateWithLifecycle()
     val animeList       by vm.animeList.collectAsStateWithLifecycle()
     val trending        by vm.trending.collectAsStateWithLifecycle()
     val popular         by vm.popular.collectAsStateWithLifecycle()
     val upcoming        by vm.upcoming.collectAsStateWithLifecycle()
-    val trendingMovies  by vm.trendingMovies.collectAsStateWithLifecycle()
-    val trendingShows   by vm.trendingShows.collectAsStateWithLifecycle()
 
     val seasonal        by vm.seasonal.collectAsStateWithLifecycle()
     val seasonLabel     by vm.seasonLabel.collectAsStateWithLifecycle()
@@ -123,362 +67,165 @@ fun HomeSections(vm: AppViewModel, navController: NavController, onDetailClick: 
     val malSeasonal     by vm.malShowSeasonal.collectAsStateWithLifecycle()
     val malUpcoming     by vm.malShowUpcoming.collectAsStateWithLifecycle()
     val malOrder        by vm.malHomeOrder.collectAsStateWithLifecycle()
-    val simklContMovies by vm.simklShowContMovies.collectAsStateWithLifecycle()
-    val simklPlanMovies by vm.simklShowPlanMovies.collectAsStateWithLifecycle()
-    val simklContSeries by vm.simklShowContSeries.collectAsStateWithLifecycle()
-    val simklPlanSeries by vm.simklShowPlanSeries.collectAsStateWithLifecycle()
 
-    val localContinue by vm.localContinue.collectAsStateWithLifecycle()
     val continueWatching by vm.continueWatching.collectAsStateWithLifecycle()
     val animePahePlan by vm.animePahePlan.collectAsStateWithLifecycle()
     val airing        by vm.airingThisWeek.collectAsStateWithLifecycle()
-    var showManage by remember { mutableStateOf(false) }
-    var showPlanTab by remember { mutableStateOf(false) }   // Continue Watching (false) vs Plan to Watch (true)
-
-    val trackedMap = animeList.associateBy { it.id }
-
-    fun TrackedMedia.toMedia() = Media(
-        id           = id,
-        title        = title,
-        poster       = poster,
-        episodes     = totalEpisodes,
-        averageScore = averageScore?.takeIf { it > 0f },
-        status       = status,
-        serviceType  = service,
-        idMal        = if (service == ServiceType.MAL) id else null,
-    )
-    fun List<TrackedMedia>.toMedia() = map { it.toMedia() }
-    fun navigate(id: String) = onDetailClick(id)
-
-    when (service) {
-        ServiceType.ANILIST -> {
-            val watching = animeList.filter { it.watchingStatus == "CURRENT" }
-            val planned  = animeList.filter { it.watchingStatus == "PLANNING" }
-            // Render rows in the user-configured order (Settings → Manage AniList Homescreen).
-            anilistOrder.forEach { key ->
-                when (key) {
-                    "local_continue" -> if (anilistLocalCont && (continueWatching.isNotEmpty() || animePahePlan.isNotEmpty())) {
-                        LocalContinueSection(
-                            continueItems    = continueWatching,
-                            planItems        = animePahePlan,
-                            showPlan         = showPlanTab,
-                            onSelectContinue = { showPlanTab = false },
-                            onSelectPlan     = { showPlanTab = true },
-                            onManage         = { showManage = true },
-                            onItemClick      = { navigate(it.id) },
-                        )
-                    }
-                    "continue" -> if (anilistContinue && watching.isNotEmpty()) {
-                        SectionRow(title = "Watching Anime", items = watching.toMedia(), onItemClick = { navigate(it.id) }, trackedMap = trackedMap, count = watching.size)
-                    }
-                    "planned"  -> if (anilistPlanned && planned.isNotEmpty()) {
-                        SectionRow(title = "Planned Anime", items = planned.toMedia(), onItemClick = { navigate(it.id) }, trackedMap = trackedMap, count = planned.size)
-                    }
-                    "airing" -> if (anilistAiring && airing.isNotEmpty()) {
-                        val airingMedia = airing.map { Media(id = it.id, title = it.title, poster = it.poster, serviceType = service) }
-                        SectionRow(
-                            title       = "Airing This Week",
-                            items       = airingMedia,
-                            onItemClick = { navigate(it.id) },
-                            trackedMap  = trackedMap,
-                            count       = airing.size,
-                            header      = { AiringHeader(airing.count { a -> a.newEpisodes > 0 }) },
-                        )
-                    }
-                    "trending" -> if (anilistTrending) SectionRow(title = "Trending Now",  items = trending, onItemClick = { navigate(it.id) })
-                    "popular"  -> if (anilistPopular)  SectionRow(title = "Popular Anime", items = popular,  onItemClick = { navigate(it.id) })
-                    "seasonal" -> if (anilistSeasonal) {
-                        SectionRow(
-                            title       = "Seasonal Anime",
-                            items       = seasonal,
-                            onItemClick = { navigate(it.id) },
-                            header      = {
-                                SeasonSwitcherHeader(
-                                    label  = seasonLabel.ifBlank { "Seasonal Anime" },
-                                    onPrev = { vm.seasonShift(-1) },
-                                    onNext = { vm.seasonShift(1) },
-                                )
-                            },
-                        )
-                    }
-                    "upcoming" -> if (anilistUpcoming) SectionRow(title = "Upcoming",      items = upcoming, onItemClick = { navigate(it.id) })
-                }
-            }
+    val tracked = remember(animeList) { animeList.associateBy { it.id } }
+    val watching = remember(animeList, service) { animeList.titles("CURRENT", service) }
+    val planned = remember(animeList, service) { animeList.titles("PLANNING", service) }
+    val ani = service == ServiceType.ANILIST
+    val shelves = buildList {
+        fun shelf(key: String, title: String, enabled: Boolean, entries: List<Media>) {
+            if (enabled && entries.isNotEmpty()) add(Shelf(key, title, entries.distinctBy { it.id }))
         }
-
-        ServiceType.MAL -> {
-            val watching = animeList.filter { it.watchingStatus == "CURRENT" }
-            val planned  = animeList.filter { it.watchingStatus == "PLANNING" }
-            // Render rows in the user-configured order (Settings → Manage MyAnimeList Homescreen).
-            malOrder.forEach { key ->
-                when (key) {
-                    "local_continue" -> if (malLocalCont && (continueWatching.isNotEmpty() || animePahePlan.isNotEmpty())) {
-                        LocalContinueSection(
-                            continueItems    = continueWatching,
-                            planItems        = animePahePlan,
-                            showPlan         = showPlanTab,
-                            onSelectContinue = { showPlanTab = false },
-                            onSelectPlan     = { showPlanTab = true },
-                            onManage         = { showManage = true },
-                            onItemClick      = { navigate(it.id) },
-                        )
-                    }
-                    "continue" -> if (malContinue && watching.isNotEmpty()) {
-                        SectionRow(title = "Watching Anime", items = watching.toMedia(), onItemClick = { navigate(it.id) }, trackedMap = trackedMap, count = watching.size)
-                    }
-                    "planned"  -> if (malPlanned && planned.isNotEmpty()) {
-                        SectionRow(title = "Planned Anime", items = planned.toMedia(), onItemClick = { navigate(it.id) }, trackedMap = trackedMap, count = planned.size)
-                    }
-                    "trending" -> if (malTrending) SectionRow(title = "Trending Now",  items = trending, onItemClick = { navigate(it.id) })
-                    "popular"  -> if (malPopular)  SectionRow(title = "Popular Anime", items = popular,  onItemClick = { navigate(it.id) })
-                    "upcoming" -> if (malUpcoming) SectionRow(title = "Upcoming",      items = upcoming, onItemClick = { navigate(it.id) })
-                    "seasonal" -> if (malSeasonal) {
-                        SectionRow(
-                            title       = "Seasonal Anime",
-                            items       = seasonal,
-                            onItemClick = { navigate(it.id) },
-                            header      = {
-                                SeasonSwitcherHeader(
-                                    label  = seasonLabel.ifBlank { "Seasonal Anime" },
-                                    onPrev = { vm.seasonShift(-1) },
-                                    onNext = { vm.seasonShift(1) },
-                                )
-                            },
-                        )
-                    }
-                }
-            }
-        }
-
-        ServiceType.SIMKL -> {
-            val contMovies = animeList.filter { it.watchingStatus == "CURRENT"  && it.isMovie == true }
-            val planMovies = animeList.filter { it.watchingStatus == "PLANNING" && it.isMovie == true }
-            val contSeries = animeList.filter { it.watchingStatus == "CURRENT"  && it.isMovie != true }
-            val planSeries = animeList.filter { it.watchingStatus == "PLANNING" && it.isMovie != true }
-
-            if (simklContMovies && contMovies.isNotEmpty()) {
-                SectionRow(title = "Continue Watching (Movies)", items = contMovies.toMedia(), onItemClick = { navigate(it.id) }, trackedMap = trackedMap, count = contMovies.size)
-            }
-            if (simklPlanMovies && planMovies.isNotEmpty()) {
-                SectionRow(title = "Planned Movies", items = planMovies.toMedia(), onItemClick = { navigate(it.id) }, trackedMap = trackedMap, count = planMovies.size)
-            }
-            if (simklContSeries && contSeries.isNotEmpty()) {
-                SectionRow(title = "Continue Watching (Series)", items = contSeries.toMedia(), onItemClick = { navigate(it.id) }, trackedMap = trackedMap, count = contSeries.size)
-            }
-            if (simklPlanSeries && planSeries.isNotEmpty()) {
-                SectionRow(title = "Planned Series", items = planSeries.toMedia(), onItemClick = { navigate(it.id) }, trackedMap = trackedMap, count = planSeries.size)
-            }
-            if (trendingMovies.isNotEmpty()) {
-                SectionRow(title = "Trending Movies", items = trendingMovies, onItemClick = { navigate(it.id) })
-            }
-            if (trendingShows.isNotEmpty()) {
-                SectionRow(title = "Trending Shows", items = trendingShows, onItemClick = { navigate(it.id) })
+        val showRecent = if (ani) anilistLocalCont else malLocalCont
+        val recent = if (showRecent) continueWatching.filter { it.serviceType == service } else emptyList()
+        val recentIds = recent.mapTo(hashSetOf()) { it.id }
+        for (key in if (ani) anilistOrder else malOrder) {
+            when (key) {
+                "local_continue" -> shelf(key, "Continue watching", true, recent)
+                "continue" -> shelf(key, if (recent.isEmpty()) "Continue watching" else "Also watching",
+                    if (ani) anilistContinue else malContinue, watching.filterNot { it.id in recentIds })
+                "planned" -> shelf(key, "Watchlist", if (ani) anilistPlanned else malPlanned, planned + animePahePlan.filter { it.serviceType == service })
+                "airing" -> shelf(key, "Airing this week", ani && anilistAiring,
+                    airing.map { Media(it.id, it.title, poster = it.poster, serviceType = service) })
+                "trending" -> shelf(key, "Trending now", if (ani) anilistTrending else malTrending, trending)
+                "popular" -> shelf(key, "Popular", if (ani) anilistPopular else malPopular, popular)
+                "seasonal" -> shelf(key, seasonLabel.ifBlank { "This season" }, if (ani) anilistSeasonal else malSeasonal, seasonal)
+                "upcoming" -> shelf(key, "Coming soon", if (ani) anilistUpcoming else malUpcoming, upcoming)
             }
         }
     }
-
-    if (showManage) {
-        val managePlan = showPlanTab && animePahePlan.isNotEmpty()
-        ManageWatchListDialog(
-            items     = if (managePlan) animePahePlan else continueWatching,
-            isPlanTab = managePlan,
-            onMove    = { if (managePlan) vm.animePaheMoveToWatching(it) else vm.animePaheMoveToPlan(it) },
-            onRemove  = { vm.animePaheRemove(it) },
-            onDismiss = { showManage = false },
-        )
+    if (shelves.isEmpty()) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Button(onClick = { navController.navigate("anime") }) { Text("Browse titles") }
+        }
+        return
+    }
+    key(service) {
+        Theater(shelves, tracked, vm, detailOpen, onDetailClick)
     }
 }
 
-// "Airing This Week   [N new]" — the chip flags how many tracked shows have unwatched aired episodes.
+private fun List<TrackedMedia>.titles(status: String, service: ServiceType) =
+    filter { it.watchingStatus == status }.map {
+        Media(it.id, it.title, poster = it.poster, episodes = it.totalEpisodes, serviceType = service)
+    }
+
 @Composable
-private fun AiringHeader(newShows: Int) {
-    Row(
-        modifier              = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-        verticalAlignment     = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Text(
-            text       = "Airing This Week",
-            style      = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-            color      = MaterialTheme.colorScheme.onBackground,
-        )
-        if (newShows > 0) {
-            Text(
-                text     = "$newShows new",
-                style    = MaterialTheme.typography.labelMedium,
-                color    = MaterialTheme.colorScheme.onPrimary,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(MaterialTheme.colorScheme.primary)
-                    .padding(horizontal = 8.dp, vertical = 2.dp),
-            )
+private fun Theater(shelves: List<Shelf>, tracked: Map<String, TrackedMedia>, vm: AppViewModel, detailOpen: Boolean, open: (String) -> Unit) {
+    var selection by rememberSaveable { mutableStateOf<Pair<String, String>?>(null) }
+    var opened by rememberSaveable { mutableStateOf<Pair<String, String>?>(null) }
+    val shelf = shelves.find { it.key == selection?.first } ?: shelves.first()
+    val title = shelf.titles.find { it.id == selection?.second } ?: shelf.titles.first()
+    val art = remember(shelves) {
+        shelves.flatMap { it.titles }.filter { !it.cover.isNullOrBlank() }.associateBy { it.id }
+    }
+    val featured = art[title.id] ?: title
+    var banner by remember(featured.id) { mutableStateOf(vm.getAnilistBanner(featured)) }
+    LaunchedEffect(featured.id) {
+        if (featured.serviceType == ServiceType.MAL && featured.cover == null && banner == null) {
+            delay(300)
+            banner = vm.resolveAnilistBanner(featured)
         }
     }
-}
-
-/**
- * The local "Continue Watching" row, with an optional [Continue Watching | Plan to Watch] toggle in
- * its header. The Plan side (and the toggle) appears only when the AnimePahe watchlist contributes
- * plan entries; without them this renders exactly like the original single Continue Watching row.
- */
-@Composable
-private fun LocalContinueSection(
-    continueItems:    List<Media>,
-    planItems:        List<Media>,
-    showPlan:         Boolean,
-    onSelectContinue: () -> Unit,
-    onSelectPlan:     () -> Unit,
-    onManage:         () -> Unit,
-    onItemClick:      (Media) -> Unit,
-) {
-    val hasPlan = planItems.isNotEmpty()
-    // Fall back to the Plan side if the user is on Continue but there's nothing in progress.
-    val effectiveShowPlan = (showPlan || continueItems.isEmpty()) && hasPlan
-    val items = if (effectiveShowPlan) planItems else continueItems
-    SectionRow(
-        title       = if (effectiveShowPlan) "Plan to Watch" else "Continue Watching",
-        items       = items.take(30),
-        onItemClick = onItemClick,
-        count       = items.size,
-        header      = {
-            ContinueWatchingHeader(
-                activeCount      = items.size,
-                hasPlan          = hasPlan,
-                showPlan         = effectiveShowPlan,
-                onSelectContinue = onSelectContinue,
-                onSelectPlan     = onSelectPlan,
-                onManage         = onManage,
-            )
-        },
-    )
-}
-
-// "Continue Watching | Plan to Watch   N        ✎" — the pencil opens the manage dialog.
-@Composable
-private fun ContinueWatchingHeader(
-    activeCount:      Int,
-    hasPlan:          Boolean,
-    showPlan:         Boolean,
-    onSelectContinue: () -> Unit,
-    onSelectPlan:     () -> Unit,
-    onManage:         () -> Unit,
-) {
-    Row(
-        modifier              = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-        verticalAlignment     = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        if (hasPlan) {
-            HeaderTab("Continue Watching", selected = !showPlan, onClick = onSelectContinue)
-            HeaderTab("Plan to Watch",     selected = showPlan,  onClick = onSelectPlan)
-        } else {
-            Text(
-                text       = "Continue Watching",
-                style      = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color      = MaterialTheme.colorScheme.onBackground,
-            )
-        }
-        Text(
-            text  = activeCount.toString(),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
-            modifier = Modifier.weight(1f),
-        )
-        Row(
-            modifier = Modifier
-                .size(32.dp)
-                .focusBorder(CircleShape)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication        = null,
-                    onClick           = onManage,
-                ),
-            verticalAlignment     = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
-        ) {
-            Icon(
-                Icons.Outlined.Edit,
-                contentDescription = "Manage continue watching",
-                modifier           = Modifier.size(20.dp),
-                tint               = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
-            )
-        }
-    }
-}
-
-@Composable
-private fun HeaderTab(text: String, selected: Boolean, onClick: () -> Unit) {
-    Text(
-        text       = text,
-        style      = MaterialTheme.typography.titleMedium,
-        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-        color      = if (selected) MaterialTheme.colorScheme.onBackground
-                     else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f),
-        modifier   = Modifier
-            .clip(RoundedCornerShape(6.dp))
-            .focusBorder(RoundedCornerShape(6.dp))
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication        = null,
-                onClick           = onClick,
-            )
-            .padding(horizontal = 6.dp, vertical = 2.dp),
-    )
-}
-
-@Composable
-private fun ManageWatchListDialog(
-    items:     List<Media>,
-    isPlanTab: Boolean,
-    onMove:    (Media) -> Unit,
-    onRemove:  (Media) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val moveLabel = if (isPlanTab) "To Watching" else "To Plan"
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title            = { Text(if (isPlanTab) "Plan to Watch" else "Continue Watching") },
-        text = {
-            if (items.isEmpty()) {
-                Text("Nothing here yet.", style = MaterialTheme.typography.bodySmall)
-            } else {
-                Column(modifier = Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
-                    items.forEachIndexed { index, media ->
-                        if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.1f))
-                        Row(
-                            modifier              = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                            verticalAlignment     = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Text(
-                                media.title,
-                                style    = MaterialTheme.typography.bodyMedium,
-                                modifier = Modifier.weight(1f),
-                            )
-                            TextButton(
-                                onClick  = { onMove(media) },
-                                modifier = Modifier.focusBorder(RoundedCornerShape(6.dp)),
-                            ) {
-                                Text(moveLabel, style = MaterialTheme.typography.labelMedium)
+    Column(Modifier.fillMaxSize()) {
+        Spotlight(featured.copy(cover = featured.cover ?: tracked[title.id]?.banner ?: banner), tracked[title.id], Modifier.fillMaxWidth().fillMaxHeight(0.47f))
+        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(14.dp),
+            contentPadding = PaddingValues(bottom = 20.dp)) {
+            items(shelves, key = { it.key }) { row ->
+                Column {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(row.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                        if (row.key == shelf.key) {
+                            val position = row.titles.indexOfFirst { it.id == title.id } + 1
+                            Text("$position  /  ${row.titles.size}", style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(13.dp),
+                        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 10.dp)) {
+                        items(row.titles, key = { it.id }) { item ->
+                            val focus = remember { FocusRequester() }
+                            val target = row.key to item.id
+                            if (!detailOpen && opened == target) {
+                                LaunchedEffect(target) {
+                                    withFrameNanos { }
+                                    focus.requestFocus()
+                                    opened = null
+                                }
                             }
-                            IconButton(
-                                onClick  = { onRemove(media) },
-                                modifier = Modifier.focusBorder(CircleShape, inset = true),
-                            ) {
-                                Icon(
-                                    Icons.Filled.Close,
-                                    contentDescription = "Remove ${media.title}",
-                                    tint               = MaterialTheme.colorScheme.error,
-                                    modifier           = Modifier.size(18.dp),
-                                )
+                            Poster(item, tracked[item.id], focus, { selection = target }) {
+                                opened = target
+                                open(item.id)
                             }
                         }
                     }
                 }
             }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
-    )
+        }
+    }
+}
+
+@Composable
+private fun Spotlight(media: Media, entry: TrackedMedia?, modifier: Modifier) {
+    val bg = MaterialTheme.colorScheme.background
+    val accent = MaterialTheme.colorScheme.primary
+    var image by remember { mutableStateOf(media) }
+    // Avoid starting new image requests for every title during a held remote key.
+    LaunchedEffect(media) { delay(100); image = media }
+    Box(modifier.background(bg)) {
+        Crossfade(image, modifier = Modifier.fillMaxSize(), animationSpec = tween(220), label = "Backdrop") { item ->
+            Box(Modifier.fillMaxSize()) {
+                AsyncImage(item.cover ?: item.poster, null, contentScale = ContentScale.Crop,
+                    alignment = androidx.compose.ui.BiasAlignment(0f, -0.46f),
+                    modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().fillMaxWidth(if (item.cover == null) 0.55f else 0.88f))
+            }
+        }
+        Box(Modifier.matchParentSize().background(Brush.horizontalGradient(
+            0f to bg, 0.33f to bg, 0.48f to bg, 0.78f to Color.Transparent
+        )).background(Brush.verticalGradient(0.58f to Color.Transparent, 1f to bg)))
+        Column(Modifier.align(Alignment.CenterStart).fillMaxWidth(0.56f).padding(start = 24.dp, end = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Text("NYAN TV", fontSize = 12.sp, letterSpacing = 3.sp, fontWeight = FontWeight.Black, color = accent)
+            Text(media.title, fontSize = 32.sp, lineHeight = 35.sp, letterSpacing = (-0.9).sp,
+                fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            val facts = buildList {
+                val total = entry?.totalEpisodes ?: media.episodes
+                val seen = entry?.episodeCount ?: 0
+                if (seen > 0) add(if (total != null && total > 0) "$seen of $total watched" else "$seen watched")
+                else if (total != null && total > 1) add("$total episodes")
+                media.seasonYear?.let { add(it.toString()) }
+                addAll(media.genres.take(2))
+            }
+            if (facts.isNotEmpty()) Text(facts.joinToString("   •   "), style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("OK   ·   View episodes", style = MaterialTheme.typography.labelLarge, color = accent)
+        }
+    }
+}
+
+@Composable
+private fun Poster(media: Media, entry: TrackedMedia?, focus: FocusRequester, select: () -> Unit, open: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val zoom by animateFloatAsState(if (focused) 1.045f else 1f, tween(140), label = "Poster focus")
+    val shape = RoundedCornerShape(9.dp)
+    Box(Modifier.width(110.dp).height(160.dp)
+        .graphicsLayer { scaleX = zoom; scaleY = zoom }
+        .focusRequester(focus)
+        .onFocusChanged { focused = it.isFocused; if (focused) select() }
+        .focusBorder(shape, isFocused = focused)
+        .clip(shape).background(MaterialTheme.colorScheme.surfaceContainer)
+        .clickable(interactionSource = null, indication = null, onClick = open)) {
+        Text(media.title, Modifier.align(Alignment.Center).padding(10.dp), maxLines = 4, overflow = TextOverflow.Ellipsis)
+        AsyncImage(media.poster ?: media.cover, media.title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        val total = entry?.totalEpisodes ?: 0
+        val seen = entry?.episodeCount ?: 0
+        if (seen in 1 until total) {
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(4.dp).background(Color.Black.copy(alpha = 0.6f))) {
+                Box(Modifier.fillMaxHeight().fillMaxWidth(seen.toFloat() / total).background(MaterialTheme.colorScheme.primary))
+            }
+        }
+    }
 }

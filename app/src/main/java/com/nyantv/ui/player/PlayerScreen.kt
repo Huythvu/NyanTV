@@ -212,7 +212,9 @@ fun PlayerScreen(
             appVm.incognito.value -> vm.setSessionTracking(false)
             vm.isTrackingExcluded -> vm.setSessionTracking(false)
             else -> when (appVm.trackingMode.value) {
-                AppViewModel.TrackingMode.ALWAYS_AUTO -> vm.setSessionTracking(true)
+                AppViewModel.TrackingMode.ALWAYS_AUTO -> vm.setSessionTracking(
+                    !appVm.askOncePerSeries.value || appVm.seriesTrackingConsent(vm.currentMediaId) != false
+                )
                 AppViewModel.TrackingMode.NEVER_AUTO  -> vm.setSessionTracking(false)
                 AppViewModel.TrackingMode.ALWAYS_ASK  ->
                     if (appVm.askOncePerSeries.value) {
@@ -228,7 +230,7 @@ fun PlayerScreen(
 
     LaunchedEffect("watchedEvent") {
         vm.watchedEvent.collect { event ->
-            appVm.markEpisodeWatched(event.mediaId, event.episode.episode_number.toInt())
+            appVm.markEpisodeWatched(event.mediaId, event.episode.episode_number)
         }
     }
 
@@ -715,13 +717,15 @@ private fun PlayerControls(
             Text(
                 state.title,
                 color    = Color.White,
-                style    = MaterialTheme.typography.titleMedium,
+                style    = MaterialTheme.typography.titleLarge,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
 
             // Stream picker button — only if more than one stream available
             if (hasStreams) {
-                val currentStreamName = state.streams.getOrNull(state.selectedStreamIndex)?.name ?: ""
+                val currentStreamName = state.streams.getOrNull(state.selectedStreamIndex)?.name ?: "Server"
                 TvTextButton(
                     label   = currentStreamName,
                     onClick = onOpenStreamPicker
@@ -736,8 +740,7 @@ private fun PlayerControls(
                 }
             }
 
-            // Subtitle appearance settings
-            TvIconButton(onClick = onSubSettings) {
+            if (hasSubs) TvIconButton(onClick = onSubSettings) {
                 Icon(Icons.Filled.Subtitles, contentDescription = "Subtitle Settings", tint = Color.White)
             }
         }
@@ -1065,14 +1068,14 @@ private fun TvTextButton(label: String, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     TextButton(
         onClick  = onClick,
-        modifier = Modifier
+        modifier = Modifier.widthIn(max = 210.dp)
             .onFocusChanged { focused = it.isFocused }
             .background(
                 color = if (focused) Color.White.copy(alpha = 0.22f) else Color.Transparent,
                 shape = RoundedCornerShape(8.dp)
             )
     ) {
-        Text(label, color = Color.White, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+        Text(label, color = Color.White, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
     }
 }
 

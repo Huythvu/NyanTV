@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -40,8 +41,8 @@ fun PlayerSettingsScreen(navController: NavController) {
     var seekStepSec by remember { mutableIntStateOf(prefs.getInt("seek_step_sec", 10)) }
     var watchedThreshold by remember { mutableIntStateOf(prefs.getInt("watched_threshold", 80)) }
     var advancedGrouping by remember { mutableStateOf(prefs.getBoolean("subtitle_advanced_grouping", false)) }
-    var autoSelectServer by remember { mutableStateOf(prefs.getBoolean("auto_select_server", false)) }
-    var autoFallback by remember { mutableStateOf(prefs.getBoolean("auto_fallback", false)) }
+    var autoSelectServer by remember { mutableStateOf(prefs.getBoolean("auto_select_server", true)) }
+    var autoFallback by remember { mutableStateOf(prefs.getBoolean("auto_fallback", true)) }
 
     // Auto-save whenever any value changes
     LaunchedEffect(qualityMode, subEnabled, fontSize, bold, translateTo, bigSkipSec, seekStepSec, watchedThreshold, playerEngine, advancedGrouping, autoSelectServer, autoFallback) {
@@ -194,8 +195,8 @@ fun PlayerSettingsScreen(navController: NavController) {
             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.1f))
 
             SettingsToggleRow(
-                label    = "Auto-fallback on error",
-                subtitle = "If a stream fails, silently try the next server before showing an error",
+                label    = "Try another server on error",
+                subtitle = "Keep your place when switching servers",
                 checked  = autoFallback,
                 onToggle = { autoFallback = it }
             )
@@ -448,6 +449,7 @@ private fun SettingsToggleRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .toggleable(value = checked, role = androidx.compose.ui.semantics.Role.Switch, onValueChange = onToggle)
             .padding(horizontal = 16.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment     = Alignment.CenterVertically
@@ -459,8 +461,7 @@ private fun SettingsToggleRow(
         CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
             Switch(
                 checked         = checked,
-                onCheckedChange = onToggle,
-                modifier        = Modifier.focusBorder(RoundedCornerShape(50))
+                onCheckedChange = null
             )
         }
     }

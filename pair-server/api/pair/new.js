@@ -15,11 +15,24 @@ export default async function handler(req, res) {
     return;
   }
 
+  try {
+    await createSession(req, res, provider, prov);
+  } catch (error) {
+    // Don't return Redis responses, access tokens or environment values to the TV.
+    const reason = error.message?.startsWith('KV store not configured')
+      ? 'missing_storage_configuration' : 'session_creation_failed';
+    console.error('Pairing unavailable', reason);
+    res.status(503).json({ error: 'pairing_unavailable' });
+  }
+}
+
+async function createSession(req, res, provider, prov) {
   // Generate a code that isn't already taken (collisions are astronomically unlikely, but cheap to check).
   let code = '';
   for (let i = 0; i < 5; i++) {
     code = generateCode();
     if (!(await kv.get(pairKey(code)))) break;
+    if (i === 4) throw new Error('No unused code');
   }
 
   // PKCE providers (MAL) need a verifier minted now: its challenge goes into the authorize URL and

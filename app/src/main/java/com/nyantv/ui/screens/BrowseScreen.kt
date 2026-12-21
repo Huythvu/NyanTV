@@ -96,6 +96,14 @@ fun BrowseScreen(navController: NavController, appVm: AppViewModel, onDetailClic
 
     Column(modifier = Modifier.fillMaxSize().padding(top = 16.dp)) {
 
+        var showFilters by remember { mutableStateOf(false) }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Browse", Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium)
+            TextButton(onClick = { navController.navigate("schedule") }) { Text("Schedule") }
+            TextButton(onClick = { showFilters = !showFilters }) {
+                Text(if (showFilters) "Hide filters" else "Filters")
+            }
+        }
         // ── Search ────────────────────────────────────────────────────────────
         // In extension mode, search within the selected extension's catalog;
         // otherwise jump to the global (AniList) search screen.
@@ -126,7 +134,7 @@ fun BrowseScreen(navController: NavController, appVm: AppViewModel, onDetailClic
                 .padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            if (!extensionMode) {
+            if (!extensionMode && showFilters) {
                 FilterDropdown(
                     label    = SORTS.firstOrNull { it.first == state.filters.sort }?.second ?: "Sort",
                     options  = SORTS.map { it.second },
@@ -171,7 +179,7 @@ fun BrowseScreen(navController: NavController, appVm: AppViewModel, onDetailClic
         Spacer(Modifier.height(8.dp))
 
         // ── Genre chips (AniList mode only) ───────────────────────────────────
-        if (!extensionMode) {
+        if (!extensionMode && showFilters) {
             Row(
                 modifier = Modifier
                     .horizontalScroll(rememberScrollState())
@@ -193,7 +201,7 @@ fun BrowseScreen(navController: NavController, appVm: AppViewModel, onDetailClic
         }
 
         // ── Extension's own filters / sort (extension mode only) ──────────────
-        if (extensionMode && state.extFilters.isNotEmpty()) {
+        if (extensionMode && showFilters && state.extFilters.isNotEmpty()) {
             Row(
                 modifier = Modifier
                     .horizontalScroll(rememberScrollState())

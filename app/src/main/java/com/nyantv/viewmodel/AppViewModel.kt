@@ -41,9 +41,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("nyantv_prefs", Context.MODE_PRIVATE)
 
     private val _serviceType = MutableStateFlow(
-        ServiceType.valueOf(
-            prefs.getString("service_type", ServiceType.ANILIST.name) ?: ServiceType.ANILIST.name
-        )
+        ServiceType.entries.firstOrNull { it.name == prefs.getString("service_type", null) } ?: ServiceType.ANILIST
     )
     val serviceType: StateFlow<ServiceType> = _serviceType.asStateFlow()
 
@@ -72,7 +70,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     }.getOrNull()
                 } else null
             }
-            ?: ActiveTheme.BuiltIn(AppTheme.SAKURA)
+            ?: ActiveTheme.BuiltIn(AppTheme.MIDNIGHT)
     )
     val activeTheme: StateFlow<ActiveTheme> = _activeTheme.asStateFlow()
 
@@ -130,15 +128,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val _searchResults   = MutableStateFlow<List<Media>>(emptyList())
     private val _networkState    = MutableStateFlow(NetworkState.LOADING)
 
-    private val _trendingMovies = MutableStateFlow<List<Media>>(emptyList())
-    private val _trendingShows  = MutableStateFlow<List<Media>>(emptyList())
     private val _seasonal       = MutableStateFlow<List<Media>>(emptyList())
     private val _seasonLabel     = MutableStateFlow("")
 
     private val _carouselLogos     = MutableStateFlow<Map<String, String?>>(emptyMap())
-    private val _carouselBackdrops = MutableStateFlow<Map<String, String?>>(emptyMap())
     val carouselLogos:     StateFlow<Map<String, String?>> = _carouselLogos.asStateFlow()
-    val carouselBackdrops: StateFlow<Map<String, String?>> = _carouselBackdrops.asStateFlow()
 
     val isLoggedIn:      StateFlow<Boolean>            = _isLoggedIn.asStateFlow()
     val profile:         StateFlow<Profile?>           = _profile.asStateFlow()
@@ -150,8 +144,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val recentlyUpdated: StateFlow<List<Media>>        = _recentlyUpdated.asStateFlow()
     val searchResults:   StateFlow<List<Media>>        = _searchResults.asStateFlow()
     val networkState:    StateFlow<NetworkState>       = _networkState.asStateFlow()
-    val trendingMovies: StateFlow<List<Media>> = _trendingMovies.asStateFlow()
-    val trendingShows:  StateFlow<List<Media>> = _trendingShows.asStateFlow()
     val seasonal:       StateFlow<List<Media>> = _seasonal.asStateFlow()
     val seasonLabel:    StateFlow<String>      = _seasonLabel.asStateFlow()
 
@@ -245,7 +237,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (!animePaheStore.isConfigured) return
         viewModelScope.launch(Dispatchers.IO) {
             val updates = historyIndex.list()
-                .filter { it.serviceKey != "simkl" }
                 .mapNotNull { e ->
                     val id = e.anilistId?.toIntOrNull() ?: return@mapNotNull null
                     AnimePaheWatchlistService.WatchUpdate(id, e.title, e.poster, e.episode.toInt().takeIf { it > 0 })
@@ -381,12 +372,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Re-read the recently-watched index into [localContinue] (call on home show / player return). */
     fun refreshLocalContinue() {
-        _localContinue.value = historyIndex.list().map { e ->
+        val service = _serviceType.value
+        _localContinue.value = historyIndex.list().mapNotNull { e ->
             Media(
-                id          = e.id,
+                id          = e.idFor(service) ?: return@mapNotNull null,
                 title       = e.title,
                 poster      = e.poster,
-                serviceType = ServiceType.ANILIST,
+                serviceType = service,
                 idMal       = e.malId,
             ).also { if (e.id.isExternalMediaId()) registerExternalMedia(it) }
         }
@@ -413,7 +405,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 when {
                     base.startsWith("al_")    -> base.removePrefix("al_")
                     base.startsWith("mal_")   -> base.removePrefix("mal_")
-                    base.startsWith("simkl_") -> base.removePrefix("simkl_")
                     else -> null
                 }
             }.filter { it !in known }.toSet()
@@ -421,8 +412,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             resumeList.forEachIndexed { i, (base, prog) ->
                 val anilistId = if (base.startsWith("al_"))    base.removePrefix("al_")    else null
                 val malId     = if (base.startsWith("mal_"))   base.removePrefix("mal_")   else null
-                val simklId   = if (base.startsWith("simkl_")) base.removePrefix("simkl_") else null
-                val mediaId   = anilistId ?: malId ?: simklId ?: return@forEachIndexed
+                val mediaId   = anilistId ?: malId ?: return@forEachIndexed
                 if (mediaId in known) return@forEachIndexed
                 val recovered = recoveredMap[mediaId] ?: return@forEachIndexed
                 historyIndex.upsert(
@@ -434,10 +424,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         positionMs = prog.positionMs,
                         durationMs = prog.durationMs,
                         updatedAt  = baseline - i,
-                        serviceKey = if (simklId != null) "simkl" else "anilist_mal",
                         anilistId  = anilistId,
                         malId      = malId,
-                        simklId    = simklId,
                     )
                 )
                 known += mediaId
@@ -450,8 +438,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Wipe the entire local watch history and every anime's local progress. */
     fun clearAllWatchHistory() {
         historyIndex.list().forEach { e ->
-            if (e.serviceKey == "simkl" && e.simklId != null) watchHistoryStore.clearAllForSimkl(e.simklId)
-            else watchHistoryStore.clearAllForAnilistMal(e.anilistId, e.malId)
+            watchHistoryStore.clearAllForAnilistMal(e.anilistId, e.malId)
         }
         historyIndex.clearAll()
         refreshLocalContinue()
@@ -462,11 +449,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val entry = historyIndex.list().firstOrNull { it.id == id }
         historyIndex.remove(id)
         if (entry != null) {
-            if (entry.serviceKey == "simkl" && entry.simklId != null) {
-                watchHistoryStore.clearAllForSimkl(entry.simklId)
-            } else {
-                watchHistoryStore.clearAllForAnilistMal(entry.anilistId, entry.malId)
-            }
+            watchHistoryStore.clearAllForAnilistMal(entry.anilistId, entry.malId)
         }
         refreshLocalContinue()
     }
@@ -498,6 +481,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun switchService(type: ServiceType) {
         if (type == _serviceType.value) return
         _serviceType.value = type
+        refreshLocalContinue()
         prefs.edit { putString("service_type", type.name) }
 
         serviceJobs.forEach { it.cancel() }
@@ -510,12 +494,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _animeList.value         = emptyList()
         _trending.value          = emptyList()
         _carouselLogos.value     = emptyMap()
-        _carouselBackdrops.value = emptyMap()
         _popular.value           = emptyList()
         _upcoming.value          = emptyList()
         _recentlyUpdated.value   = emptyList()
-        _trendingMovies.value    = emptyList()
-        _trendingShows.value     = emptyList()
         _seasonal.value          = emptyList()
         _seasonLabel.value       = ""
 
@@ -554,14 +535,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         serviceJobs += viewModelScope.launch { _service.popular.collect         { _popular.value = it } }
         serviceJobs += viewModelScope.launch { _service.upcoming.collect        { _upcoming.value = it } }
         serviceJobs += viewModelScope.launch { _service.recentlyUpdated.collect { _recentlyUpdated.value = it } }
-        val simkl = _service as? SimklService
-        if (simkl != null) {
-            serviceJobs += viewModelScope.launch { simkl.trendingMovies.collect { _trendingMovies.value = it } }
-            serviceJobs += viewModelScope.launch { simkl.trendingShows.collect  { _trendingShows.value = it } }
-        } else {
-            _trendingMovies.value = emptyList()
-            _trendingShows.value  = emptyList()
-        }
         val mal     = _service as? MalService
         val anilist = _service as? AnilistService
         when {
@@ -590,7 +563,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     enum class TrackingMode { ALWAYS_ASK, ALWAYS_AUTO, NEVER_AUTO }
 
     private val _trackingMode = MutableStateFlow(
-        TrackingMode.valueOf(prefs.getString("tracking_mode", TrackingMode.ALWAYS_ASK.name) ?: TrackingMode.ALWAYS_ASK.name)
+        TrackingMode.valueOf(prefs.getString("tracking_mode", TrackingMode.ALWAYS_AUTO.name) ?: TrackingMode.ALWAYS_AUTO.name)
     )
     val trackingMode: StateFlow<TrackingMode> = _trackingMode.asStateFlow()
 
@@ -660,28 +633,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val _anilistShowPlanned  = MutableStateFlow(prefs.getBoolean("anilist_show_planned",  false))
     private val _malShowContinue     = MutableStateFlow(prefs.getBoolean("mal_show_continue",     true))
     private val _malShowPlanned      = MutableStateFlow(prefs.getBoolean("mal_show_planned",      false))
-    private val _simklShowContMovies = MutableStateFlow(prefs.getBoolean("simkl_cont_movies",     true))
-    private val _simklShowPlanMovies = MutableStateFlow(prefs.getBoolean("simkl_plan_movies",     false))
-    private val _simklShowContSeries = MutableStateFlow(prefs.getBoolean("simkl_cont_series",     true))
-    private val _simklShowPlanSeries = MutableStateFlow(prefs.getBoolean("simkl_plan_series",     false))
 
     val anilistShowContinue: StateFlow<Boolean> = _anilistShowContinue.asStateFlow()
     val anilistShowPlanned:  StateFlow<Boolean> = _anilistShowPlanned.asStateFlow()
     val malShowContinue:     StateFlow<Boolean> = _malShowContinue.asStateFlow()
     val malShowPlanned:      StateFlow<Boolean> = _malShowPlanned.asStateFlow()
-    val simklShowContMovies: StateFlow<Boolean> = _simklShowContMovies.asStateFlow()
-    val simklShowPlanMovies: StateFlow<Boolean> = _simklShowPlanMovies.asStateFlow()
-    val simklShowContSeries: StateFlow<Boolean> = _simklShowContSeries.asStateFlow()
-    val simklShowPlanSeries: StateFlow<Boolean> = _simklShowPlanSeries.asStateFlow()
 
     fun setAnilistShowContinue(v: Boolean) { _anilistShowContinue.value = v; prefs.edit { putBoolean("anilist_show_continue", v) } }
     fun setAnilistShowPlanned(v: Boolean)  { _anilistShowPlanned.value  = v; prefs.edit { putBoolean("anilist_show_planned",  v) } }
     fun setMalShowContinue(v: Boolean)     { _malShowContinue.value     = v; prefs.edit { putBoolean("mal_show_continue",     v) } }
     fun setMalShowPlanned(v: Boolean)      { _malShowPlanned.value      = v; prefs.edit { putBoolean("mal_show_planned",      v) } }
-    fun setSimklShowContMovies(v: Boolean) { _simklShowContMovies.value = v; prefs.edit { putBoolean("simkl_cont_movies",     v) } }
-    fun setSimklShowPlanMovies(v: Boolean) { _simklShowPlanMovies.value = v; prefs.edit { putBoolean("simkl_plan_movies",     v) } }
-    fun setSimklShowContSeries(v: Boolean) { _simklShowContSeries.value = v; prefs.edit { putBoolean("simkl_cont_series",     v) } }
-    fun setSimklShowPlanSeries(v: Boolean) { _simklShowPlanSeries.value = v; prefs.edit { putBoolean("simkl_plan_series",     v) } }
 
     // Discovery rows (Trending / Popular / Seasonal). Default on to preserve existing behaviour.
     private val _anilistShowTrending = MutableStateFlow(prefs.getBoolean("anilist_show_trending", true))
@@ -950,91 +911,60 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         return runCatching { _service.fetchDetails(id) }.getOrElse { Media(id = id, title = "?") }
     }
 
-    // OAuth authorize URL to display in the in-app WebView (null = no login in progress).
-    private val _authUrl = MutableStateFlow<String?>(null)
-    val authUrl: StateFlow<String?> = _authUrl
-
-    fun login() { _authUrl.value = _service.authUrl() }
-
-    /** Called by the auth WebView once the login flow ends (success or cancel). */
-    fun onAuthHandled() { _authUrl.value = null }
-
     fun logout() = viewModelScope.launch { _service.logout() }
 
-    /**
-     * Starts a login while forcing a signed-out state first: the in-app WebView (MAL/Simkl) keeps
-     * its session in the shared cookie jar, so a plain login would silently reuse the same account.
-     * This clears that session so the user can sign into a different account.
-     */
-    fun loginWithDifferentAccount() {
-        clearAuthWebViewSession()
-        login()
-    }
-
-    /** Wipes the in-app WebView's cookies + DOM storage so the next OAuth login starts signed-out. */
-    private fun clearAuthWebViewSession() {
-        runCatching {
-            val cookies = android.webkit.CookieManager.getInstance()
-            cookies.removeAllCookies(null)
-            cookies.flush()
-            android.webkit.WebStorage.getInstance().deleteAllData()
+    suspend fun finishPairing(provider: String, tokens: PairTokens): Boolean {
+        val active = _service
+        return when {
+            provider == "anilist" && active is AnilistService -> active.applyAccessToken(tokens.access)
+            provider == "mal" && active is MalService -> active.applyPairedTokens(tokens)
+            else -> false
         }
     }
 
-    /** Debug-only quick sign-in: a dev AniList token is baked in via local.properties. */
-    val devLoginAvailable: Boolean =
-        com.nyantv.BuildConfig.DEBUG && com.nyantv.BuildConfig.ANILIST_DEV_TOKEN.isNotBlank()
+    // Only playback progress defaults to mirroring. Edits and deletes stay opt-in.
+    private val _mirrorWatched = MutableStateFlow(
+        prefs.getBoolean("mirror_watched", prefs.getBoolean("sync_mal_anilist", true))
+    )
+    val mirrorWatched = _mirrorWatched.asStateFlow()
 
-    /** Sign in instantly with the local.properties dev token (no QR, no Cloudflare). */
-    fun devSignInAnilist() {
-        if (devLoginAvailable) applyPairedAnilistToken(com.nyantv.BuildConfig.ANILIST_DEV_TOKEN)
-    }
-
-    /** Apply an AniList access token obtained via the device-pairing flow (switches to AniList). */
-    fun applyPairedAnilistToken(token: String) = viewModelScope.launch {
-        if (_serviceType.value != ServiceType.ANILIST) switchService(ServiceType.ANILIST)
-        (_service as? AnilistService)?.applyAccessToken(token)
-    }
-
-    /**
-     * Finish a paired AniList login by exchanging the auth code on-device (switches to AniList).
-     * Returns true on success. The exchange runs through the Cloudflare-aware client; see
-     * [AnilistService.exchangePairedCode].
-     */
-    suspend fun exchangePairedAnilistCode(code: String, redirectUri: String): Boolean {
-        if (_serviceType.value != ServiceType.ANILIST) switchService(ServiceType.ANILIST)
-        val svc = (_service as? AnilistService) ?: (sideService as? AnilistService) ?: return false
-        return svc.exchangePairedCode(code, redirectUri)
-    }
-
-    /**
-     * Finish a paired MAL login by exchanging the auth code on-device with the PKCE [verifier] the
-     * relay minted (switches to MAL). MAL isn't behind Cloudflare, so this is a plain exchange.
-     */
-    suspend fun exchangePairedMalCode(code: String, verifier: String, redirectUri: String): Boolean {
-        if (_serviceType.value != ServiceType.MAL) switchService(ServiceType.MAL)
-        val svc = (_service as? MalService) ?: (sideService as? MalService) ?: return false
-        return svc.exchangePairedCode(code, verifier, redirectUri)
+    fun setMirrorWatched(enabled: Boolean) {
+        _mirrorWatched.value = enabled
+        prefs.edit { putBoolean("mirror_watched", enabled) }
     }
 
     fun updateEntry(id: String, status: String?, progress: Int?, score: Float?) =
+        writeEntry(id, status, progress, score, _syncMalWithAnilist.value)
+
+    private fun writeEntry(id: String, status: String?, progress: Int?, score: Float?, mirror: Boolean) =
         viewModelScope.launch {
             // Extension-only anime have no tracking entry; skip remote writes (watch
             // progress is still kept locally via the player's watch-history store).
             if (id.isExternalMediaId()) return@launch
-            _service.updateEntry(id, status, progress, score)
+            val active = _service
+            val catalog = _serviceType.value
+            val sync = syncManager
+            if (active.isLoggedIn.value) {
+                try {
+                    active.updateEntry(id, status, progress, score)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    android.util.Log.w("NyanTV", "List update failed for $catalog", e)
+                }
+            }
+            if (_service !== active) return@launch
 
             _animeList.update { list ->
                 val updated = list.firstOrNull { it.id == id } ?: return@update list
                 listOf(updated) + list.filter { it.id != id }
             }
 
-            if (_syncMalWithAnilist.value) {
-                val sm = syncManager ?: return@launch
-                when (_serviceType.value) {
+            if (mirror) {
+                val sm = sync ?: return@launch
+                when (catalog) {
                     ServiceType.ANILIST -> sm.syncFromAnilist(id, status, progress, score)
                     ServiceType.MAL     -> sm.syncFromMal(id, status, progress, score)
-                    ServiceType.SIMKL   -> { }
                 }
             }
         }
@@ -1042,57 +972,45 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun deleteEntry(id: String) = viewModelScope.launch {
         if (id.isExternalMediaId()) return@launch
-        _service.deleteEntry(id)
+        val active = _service
+        try {
+            active.deleteEntry(id)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            android.widget.Toast.makeText(getApplication<Application>(), "Couldn’t remove the title. Check your account and retry.", android.widget.Toast.LENGTH_LONG).show()
+            return@launch
+        }
+        if (_service !== active) return@launch
         if (_syncMalWithAnilist.value) {
             val sm = syncManager ?: return@launch
             when (_serviceType.value) {
                 ServiceType.ANILIST -> sm.syncDeleteFromAnilist(id)
                 ServiceType.MAL     -> sm.syncDeleteFromMal(id)
-                ServiceType.SIMKL   -> { }
             }
         }
     }
 
-    fun markEpisodeWatched(mediaId: String, episodeNumber: Int) {
-        // Auto-complete: if enabled and this is the final episode of a known total, set Completed.
-        val total = _animeList.value.firstOrNull { it.id == mediaId }?.totalEpisodes
-        val completed = _autoCompleteTracking.value && total != null && total > 0 && episodeNumber >= total
-        updateEntry(
-            id       = mediaId,
-            status   = if (completed) "COMPLETED" else "CURRENT",
-            progress = episodeNumber,
-            score    = null,
-        )
+    fun markEpisodeWatched(mediaId: String, episode: Float) {
+        if (mediaId.isExternalMediaId() || incognito.value) return
+        val number = watchedProgress(episode, null, null) ?: return
+        val sync = syncManager ?: return
+        val catalog = _serviceType.value
+        viewModelScope.launch {
+            val failures = sync.syncPlayback(catalog, mediaId, number, _mirrorWatched.value, _autoCompleteTracking.value)
+            if (failures.isNotEmpty()) {
+                android.widget.Toast.makeText(getApplication<Application>(),
+                    "Could not sync episode to " + failures.joinToString { it.label }, android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
     }
 
     fun setCurrentMedia(id: String) = _service.setCurrentMedia(id)
-
-    fun handleAuthCallback(code: String) = viewModelScope.launch {
-        val target: MediaService? = when {
-            _service    is AnilistService -> _service
-            _service    is MalService     -> _service
-            _service    is SimklService   -> _service
-            sideService is AnilistService -> sideService
-            sideService is MalService     -> sideService
-            else                          -> null
-        }
-        when (target) {
-            is AnilistService -> target.handleAuthCallback(code)
-            is MalService     -> target.handleAuthCallback(code)
-            is SimklService   -> target.handleAuthCallback(code)
-        }
-    }
-
-    // Filtered list helpers
-    //fun listByStatus(status: String) = animeList.value.filter {
-    //    it.watchingStatus?.equals(status, ignoreCase = true) == true
-    //}
 
     private fun buildSideService(active: ServiceType, app: Application): MediaService? =
         when (active) {
             ServiceType.ANILIST -> buildService(ServiceType.MAL,     app)
             ServiceType.MAL     -> buildService(ServiceType.ANILIST, app)
-            ServiceType.SIMKL   -> null
         }
 
     private fun buildSyncManager(): SyncManager? {
@@ -1128,15 +1046,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 .filter { !_carouselLogos.value.containsKey(it.id) }
                 .map { media ->
                     async(Dispatchers.IO) {
-                        val logo     = async { CarouselLogoResolver.resolve(media) }
-                        val backdrop = async { CarouselLogoResolver.resolveBackdrop(media) }
-                        media.id to Pair(logo.await(), backdrop.await())
+                        media.id to CarouselLogoResolver.resolve(media)
                     }
                 }
                 .awaitAll()
-                .forEach { (id, pair) ->
-                    _carouselLogos.update     { it + (id to pair.first) }
-                    _carouselBackdrops.update { it + (id to pair.second) }
+                .forEach { (id, logo) ->
+                    _carouselLogos.update { it + (id to logo) }
                 }
         }
     }

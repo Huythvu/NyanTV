@@ -2,6 +2,8 @@ package com.nyantv.data
 
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
 import okhttp3.MediaType.Companion.toMediaType
@@ -25,9 +27,39 @@ class SyncManager(
     private val mal: MalService,
 ) {
     // anilistId (String) → malId (String)
-    private val anilistToMal = mutableMapOf<String, String>()
+    private val anilistToMal = java.util.concurrent.ConcurrentHashMap<String, String>()
     // malId (String) → anilistId (String)  (reverse, built lazily)
-    private val malToAnilist = mutableMapOf<String, String>()
+    private val malToAnilist = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    private val playbackLock = Mutex()
+
+    suspend fun syncPlayback(
+        catalog: ServiceType, mediaId: String, episode: Int, mirror: Boolean, autoComplete: Boolean
+    ): List<ServiceType> = playbackLock.withLock {
+        val failures = mutableListOf<ServiceType>()
+        // A rewatch on one account can still be new on the other.
+        for (service in listOf(anilist, mal)) {
+            val target = service.serviceType
+            if (!service.isLoggedIn.value || (target != catalog && !mirror)) continue
+            try {
+                val id = when {
+                    target == catalog -> mediaId
+                    target == ServiceType.MAL -> checkNotNull(resolveMalId(mediaId))
+                    else -> checkNotNull(resolveAnilistId(mediaId))
+                }
+                val remote = service.playbackProgress(id)
+                val cached = service.animeList.value.firstOrNull { it.id == id }
+                val update = remote.updateFor(episode, cached, autoComplete) ?: continue
+                service.updateEntry(id, update.status, update.progress, null)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Playback update failed for $target", e)
+                failures += target
+            }
+        }
+        failures
+    }
 
     private val http = OkHttpClient()
     private val json = Json { ignoreUnknownKeys = true; coerceInputValues = true }
@@ -183,11 +215,10 @@ class SyncManager(
                 .header("Accept", "application/json")
                 .build()
 
-            val resp = http.newCall(req).execute()
-            if (!resp.isSuccessful) return@withContext null
-            val data = runCatching {
+            val data = http.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@withContext null
                 json.parseToJsonElement(resp.body.string()).jsonObject
-            }.getOrNull() ?: return@withContext null
+            }
 
             data["data"]?.jsonObject
                 ?.get("Media")?.jsonObject
