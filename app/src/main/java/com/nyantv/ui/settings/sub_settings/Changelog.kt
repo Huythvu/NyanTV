@@ -16,6 +16,18 @@ data class ChangelogEntry(
 
 val CHANGELOG: List<ChangelogEntry> = listOf(
     ChangelogEntry(
+        version = "2.0.0",
+        code = 6,
+        date = "2026-12-21",
+        changes = listOf(
+            "Redesigned Home, Library and settings for the TV remote.",
+            "Sign in to AniList and MyAnimeList from your phone.",
+            "Sync watched episodes independently to both lists without lowering progress on replays.",
+            "Choose a server or let the player try another stream when playback fails.",
+            "Removed Simkl support.",
+        ),
+    ),
+    ChangelogEntry(
         version = "1.3.1",
         code = 5,
         date = "2026-11-02",

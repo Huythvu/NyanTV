@@ -72,6 +72,12 @@ Omit `PAIR_BASE_URL` for a local build without new sign-ins. Existing authentica
 
 Use `gradlew.bat` on Windows. The build looks in `local.properties` first and then Gradle project properties. In GitHub Actions set the repository variable `PAIR_BASE_URL` and configure the public MAL client ID through the existing `MAL_CLIENT_ID` setting.
 
+## Publishing a release
+
+Update the app version, increment the Android version code and add the matching entry to the in-app changelog. After merging, push a tag matching the version name, such as `v2.0.0`, on the tested main commit. The release workflow checks both ARM APKs before publishing them together. To retry a failed build, rerun the workflow on that tag.
+
+Signing uses the repository secrets `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD` and `KEY_ALIAS`. Keep a separate recoverable backup of the original keystore and its password outside the repository. Changing the signing key prevents in-place updates. Only run the signing workflow on trusted release tags.
+
 ## Project Structure
 
 ```

@@ -3,16 +3,10 @@ on:
   push:
     tags:
       - "v*"
-    paths-ignore:
-      - '**.md'
-      - 'docs/**'
-      - 'github_assets/**'
-      - 'repo/**'
-      - 'scripts/**'
-      - '.gitignore'
-      - '.gitattributes'
-      - 'LICENSE.md'
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   # ============================================================
@@ -20,6 +14,7 @@ jobs:
   # ============================================================
   build-android:
     runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/v')
     strategy:
       matrix:
         include:
@@ -37,46 +32,35 @@ jobs:
           java-version: "17"
           cache: gradle
 
-      - name: Cache Gradle
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-            ~/.android/build-cache
-          key: ${{ runner.os }}-gradle-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
-          restore-keys: |
-            ${{ runner.os }}-gradle-
-
-      - name: Setup Android Keystore
+      - name: Build and verify signed APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          ORG_GRADLE_PROJECT_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          ORG_GRADLE_PROJECT_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          ORG_GRADLE_PROJECT_PAIR_BASE_URL: ${{ vars.PAIR_BASE_URL }}
+          ORG_GRADLE_PROJECT_MAL_CLIENT_ID: ${{ secrets.MAL_CLIENT_ID }}
+          ORG_GRADLE_PROJECT_ABI_FILTER: ${{ matrix.label }}
         run: |
-          echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > app/nyantv.jks
-
-      - name: Start Build Timer
-        run: echo "BUILD_START=$(date +%s)" >> $GITHUB_ENV
-
-      - name: Build APK (${{ matrix.label }})
-        run: |
-          ./gradlew assembleRelease \
-            -PABI_FILTER="${{ matrix.label }}" \
-            -PKEYSTORE_PATH="nyantv.jks" \
-            -PKEYSTORE_PASSWORD="${{ secrets.KEYSTORE_PASSWORD }}" \
-            -PKEY_ALIAS="${{ secrets.KEY_ALIAS }}" \
-            -PPAIR_BASE_URL="${{ vars.PAIR_BASE_URL }}" \
-            -PMAL_CLIENT_ID="${{ secrets.MAL_CLIENT_ID }}"
+          set -euo pipefail
+          : "${ORG_GRADLE_PROJECT_PAIR_BASE_URL:?Missing PAIR_BASE_URL}"
+          : "${ORG_GRADLE_PROJECT_MAL_CLIENT_ID:?Missing MAL_CLIENT_ID}"
+          export ORG_GRADLE_PROJECT_KEYSTORE_PATH="$RUNNER_TEMP/nyantv.p12"
+          trap 'rm -f "$ORG_GRADLE_PROJECT_KEYSTORE_PATH"' EXIT
+          umask 077
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$ORG_GRADLE_PROJECT_KEYSTORE_PATH"
+          unset KEYSTORE_BASE64
+          ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleRelease
+          apk=app/build/outputs/apk/release/app-release.apk
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          "$tools/apksigner" verify --print-certs "$apk"
+          "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
+          grep -F "versionName='${GITHUB_REF_NAME#v}'" "$RUNNER_TEMP/badging.txt"
+          grep -F "native-code: '$ORG_GRADLE_PROJECT_ABI_FILTER'" "$RUNNER_TEMP/badging.txt"
 
       - name: Rename APK
         run: |
           cd app/build/outputs/apk/release
           mv app-release.apk NyanTV-Android-${{ matrix.label }}.apk
-
-      - name: Calculate Build Stats
-        run: |
-          BUILD_END=$(date +%s)
-          BUILD_TIME=$((BUILD_END - BUILD_START))
-          APK_SIZE=$(du -h app/build/outputs/apk/release/NyanTV-Android-${{ matrix.label }}.apk | cut -f1)
-          echo "BUILD_TIME_DISPLAY=$((BUILD_TIME/60))m $((BUILD_TIME%60))s" >> $GITHUB_ENV
-          echo "APK_SIZE=$APK_SIZE" >> $GITHUB_ENV
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
@@ -85,18 +69,11 @@ jobs:
           path: app/build/outputs/apk/release/NyanTV-Android-${{ matrix.label }}.apk
           retention-days: 1
 
-      - name: Write Build Summary
-        run: |
-          echo "### ${{ matrix.label }}" >> $GITHUB_STEP_SUMMARY
-          echo "⏱️ Build Time: ${{ env.BUILD_TIME_DISPLAY }}" >> $GITHUB_STEP_SUMMARY
-          echo "📦 APK Size: ${{ env.APK_SIZE }}" >> $GITHUB_STEP_SUMMARY
-
-  # ============================================================
-  # Release job
-  # ============================================================
   release:
     runs-on: ubuntu-latest
     needs: build-android
+    permissions:
+      contents: write
 
     steps:
       - name: Download arm64-v8a APK
@@ -111,22 +88,19 @@ jobs:
           name: NyanTV-Android-armeabi-v7a
           path: apks/
 
-      - name: Upload to GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          files: apks/*.apk
-          generate_release_notes: true
-          body: |
-            ## 📦 Downloads
-            | APK | Compatible Devices |
-            |-----|--------------------|
-            | `NyanTV-Android-arm64-v8a.apk` | Nvidia Shield TV (2015), Shield TV Pro (2015–2019) |
-            | `NyanTV-Android-armeabi-v7a.apk` | Everything else — Fire TV, Chromecast, Google TV Streamer, Onn, TiVo, Shield TV Tube (2019) |
-
-            > **Not sure which to pick?** Use `armeabi-v7a` — it works on all devices.
-
-            ## 🚀 Build Stats
-            - 🏗️ **Build Number:** `${{ github.run_number }}`
-            - 🔖 **Tag:** `${{ github.ref_name }}`
+      - name: Publish both signed APKs
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" apks/*.apk --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --title "NyanTV $GITHUB_REF_NAME" --generate-notes --notes-file - <<'NOTES'
+          ## Highlights
+
+          The redesigned TV interface includes phone pairing for AniList and MyAnimeList, independent episode progress updates, and playback server fallback. Simkl support has been removed.
+
+          ## Installation
+
+          Choose `arm64-v8a` for 64-bit Android TV or `armeabi-v7a` for 32-bit Android TV. Check the Android OS architecture, since some 64-bit devices run a 32-bit OS.
+
+          Version 2.0.0 introduces a new signing key. If Android rejects an update from a differently signed build, sync your watch lists and save local settings before uninstalling. Uninstalling clears local app data.
+          NOTES
